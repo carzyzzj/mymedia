@@ -750,6 +750,9 @@ class MainActivity : AppCompatActivity() {
         if (!isQualityMenuOpen) return
         isQualityMenuOpen = false
         clearMenuSettingRowFocus()
+        // 关键：把落在列表项上的焦点清掉，否则下次打开时系统会恢复焦点到上一次点击的那一行，
+        // 出现「当前档」和「焦点行」两行同时高亮的错觉。
+        binding.qualityRecyclerView.findFocus()?.clearFocus()
         binding.qualityMenuOverlay.visibility = View.GONE
     }
 
@@ -779,15 +782,21 @@ class MainActivity : AppCompatActivity() {
         focusQualityPosition(position)
     }
 
-    private fun focusQualityPosition(position: Int) {
+    private fun focusQualityPosition(position: Int, attempt: Int = 0) {
         if (position !in availableQualities.indices) return
         qualityFocusedPosition = position
         qualityAdapter.updateHighlightedPosition(position)
-        binding.qualityRecyclerView.post {
-            binding.qualityRecyclerView
-                .findViewHolderForAdapterPosition(position)
-                ?.itemView
-                ?.requestFocus()
+        val recycler = binding.qualityRecyclerView
+        recycler.post {
+            // 列表刚显示时布局可能还没完成，拿不到 ViewHolder 就退避重试，
+            // 避免焦点被系统交给第一行（看起来像另一个档位也被选中）。
+            val itemView = recycler.findViewHolderForAdapterPosition(position)?.itemView
+            if (itemView != null) {
+                recycler.scrollToPosition(position)
+                itemView.requestFocus()
+            } else if (attempt < 4) {
+                focusQualityPosition(position, attempt + 1)
+            }
         }
     }
 

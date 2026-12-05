@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  画质菜单专用背景：
+  - 焦点行：亮红填充 + 白色描边（唯一“点亮”的一行）
+  - 当前档（非焦点）：透明底 + 红色细描边，靠右侧「当前」角标识别，避免与焦点行混淆
+  - 普通行：极淡白底
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/tv_surface_card_focused" />
+            <stroke android:width="2.5dp" android:color="@color/tv_border_focused" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+    <item android:state_activated="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/tv_surface_card_focused" />
+            <stroke android:width="2.5dp" android:color="@color/tv_border_focused" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#0AE50914" />
+            <stroke android:width="1.5dp" android:color="@color/tv_accent_red" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#12FFFFFF" />
+            <stroke android:width="1dp" android:color="#14FFFFFF" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+</selector>
