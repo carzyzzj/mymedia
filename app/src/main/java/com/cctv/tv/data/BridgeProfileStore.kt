@@ -13,6 +13,16 @@ object BridgeProfileStore {
     private const val CACHE_NAME = "bridge_profile.json"
     private const val REMOTE_URL =
         "https://gist.githubusercontent.com/carzyzzj/913ccdde3a4de09c7743e08fc9b6c265/raw/profile.json"
+
+    /**
+     * 依次尝试的下载地址：先直连，再用公共加速前缀（国内网络直连 gist 经常拿不到），
+     * 任何一个返回且能通过 schema 校验就采用。
+     */
+    private val REMOTE_ENDPOINTS: List<String> = listOf(
+        REMOTE_URL,
+        "https://gh-proxy.org/" + REMOTE_URL,
+        "https://v4.gh-proxy.org/" + REMOTE_URL
+    )
     private const val CONNECT_TIMEOUT_MS = 8_000
     private const val READ_TIMEOUT_MS = 10_000
 
@@ -46,27 +56,40 @@ object BridgeProfileStore {
 
     fun refreshFromRemote(context: Context): RefreshResult {
         if (!isRemoteEnabled()) return RefreshResult.DISABLED
-        return try {
-            val body = httpGet(REMOTE_URL + "?t=" + System.currentTimeMillis())
-            val parsed = BridgeProfile.parse(body, BridgeProfile.SOURCE_REMOTE)
-            if (parsed == null) {
-                lastError = "schema invalid"
-                Log.w(TAG, "remote profile rejected")
-                return RefreshResult.FAILED
-            }
-            if (parsed.toJsLiteral() == current.toJsLiteral()) {
+        var lastFailure: Exception? = null
+        for (endpoint in REMOTE_ENDPOINTS) {
+            val url = endpoint + (if (endpoint.contains('?')) "&" else "?") + "t=" + System.currentTimeMillis()
+            try {
+                val body = httpGet(url)
+                val parsed = BridgeProfile.parse(body, BridgeProfile.SOURCE_REMOTE)
+                if (parsed == null) {
+                    lastError = "schema invalid"
+                    Log.w(TAG, "remote profile rejected: " + hostOf(endpoint))
+                    continue
+                }
+                if (parsed.toJsLiteral() == current.toJsLiteral()) {
+                    lastError = ""
+                    return RefreshResult.UNCHANGED
+                }
+                writeCache(context, body)
+                current = parsed
                 lastError = ""
-                return RefreshResult.UNCHANGED
+                Log.i(TAG, "profile updated via " + hostOf(endpoint))
+                return RefreshResult.UPDATED
+            } catch (e: Exception) {
+                lastFailure = e
+                Log.w(TAG, "endpoint failed (" + hostOf(endpoint) + "): " + e.message.orEmpty())
             }
-            writeCache(context, body)
-            current = parsed
-            lastError = ""
-            RefreshResult.UPDATED
-        } catch (e: Exception) {
-            lastError = e.message.orEmpty()
-            Log.w(TAG, "refresh failed: " + lastError)
-            RefreshResult.FAILED
         }
+        lastError = lastFailure?.message.orEmpty()
+        Log.w(TAG, "refresh failed: " + lastError)
+        return RefreshResult.FAILED
+    }
+
+    private fun hostOf(endpoint: String): String = try {
+        URL(endpoint).host
+    } catch (e: Exception) {
+        endpoint
     }
 
     fun reset(context: Context) {
