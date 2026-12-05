@@ -97,6 +97,7 @@ jobs:
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
           GIST_ID: ${{ secrets.GIST_ID || '913ccdde3a4de09c7743e08fc9b6c265' }}
         run: |
+          cd "$GITHUB_WORKSPACE"
           if [ -z "$GIST_TOKEN" ] || [ -z "$GIST_ID" ]; then
             echo "gist secrets not configured, skip"
             exit 0
