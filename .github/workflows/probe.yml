@@ -75,24 +75,73 @@ jobs:
             tools/ysp-probe/out/report-*.json
           retention-days: 30
 
+      - name: merge with previous profile
+        if: ${{ steps.probe.outputs.exit_code == '0' }}
+        run: |
+          node src/merge-profile.js probe-profile/profile.json out/profile.json out/profile.json
+
+      - name: validate profile
+        if: ${{ steps.probe.outputs.exit_code == '0' }}
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("tools/ysp-probe/out/profile.json", "utf8"));
+            const bad = [];
+            const need = (cond, name) => { if (!cond) bad.push(name); };
+            need(p.schemaVersion >= 1, "schemaVersion");
+            need(p.component && p.component.name, "component.name");
+            need(p.channels && p.channels.groups && p.channels.groups.length === 2, "channels.groups");
+            const f = (p.channels && p.channels.fields) || {};
+            need(f.pid && f.name && f.logo && f.streamId, "channels.fields");
+            const q = (p.player && p.player.quality) || {};
+            need(p.player && p.player.videoIdPrefix, "player.videoIdPrefix");
+            need(q.path, "player.quality.path");
+            need(q.listKey, "player.quality.listKey");
+            need(q.fields && q.fields.fn && q.fields.name, "player.quality.fields");
+            need(Array.isArray(q.options) && q.options.length > 0, "player.quality.options");
+            need(p.epg && p.epg.path, "epg.path");
+            if (bad.length) {
+              console.log("profile incomplete: " + bad.join(", "));
+              process.exit(1);
+            }
+            console.log("profile ok");
+          '
+
       - name: sync profile when healthy
+        id: sync
         if: ${{ steps.probe.outputs.exit_code == '0' }}
         run: |
           mkdir -p probe-profile
-          cp out/profile.json probe-profile/profile.json
           cd "$GITHUB_WORKSPACE"
           mkdir -p app/src/main/assets
-          cp tools/ysp-probe/probe-profile/profile.json app/src/main/assets/profile.json
-          if ! git diff --quiet tools/ysp-probe/probe-profile/profile.json; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add tools/ysp-probe/probe-profile/profile.json app/src/main/assets/profile.json
-            git commit -m "chore: update profile"
-            git push
+          set +e
+          node -e '
+            const fs = require("fs");
+            const cur = JSON.parse(fs.readFileSync("tools/ysp-probe/probe-profile/profile.json", "utf8"));
+            const neu = JSON.parse(fs.readFileSync("tools/ysp-probe/out/profile.json", "utf8"));
+            const strip = (o) => { const c = JSON.parse(JSON.stringify(o)); delete c.generatedAt; return JSON.stringify(c); };
+            if (strip(cur) === strip(neu)) process.exit(2);
+          '
+          RC=$?
+          set -e
+          if [ "$RC" = "2" ]; then
+            echo "profile unchanged"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          [ "$RC" = "0" ] || exit "$RC"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          cp tools/ysp-probe/out/profile.json tools/ysp-probe/probe-profile/profile.json
+          cp tools/ysp-probe/out/profile.json app/src/main/assets/profile.json
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add tools/ysp-probe/probe-profile/profile.json app/src/main/assets/profile.json
+          git commit -m "chore: update profile"
+          git push
 
       - name: publish profile to gist
-        if: ${{ steps.probe.outputs.exit_code == '0' }}
+        if: ${{ steps.sync.outputs.changed == 'true' }}
         env:
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
           GIST_ID: ${{ secrets.GIST_ID || '913ccdde3a4de09c7743e08fc9b6c265' }}
