@@ -15,3 +15,8 @@
 *.keystore
 *.hprof
 *.log
+
+# 签名材料，禁止提交（仓库是 public）
+*.jks
+*.keystore
+keystore.properties
