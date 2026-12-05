@@ -1,0 +1,861 @@
+diff --git a/app/src/compat/java/com/cctv/tv/player/GeckoLivePlayerController.kt b/app/src/compat/java/com/cctv/tv/player/GeckoLivePlayerController.kt
+--- a/app/src/compat/java/com/cctv/tv/player/GeckoLivePlayerController.kt
++++ b/app/src/compat/java/com/cctv/tv/player/GeckoLivePlayerController.kt
+@@ -5,6 +5,7 @@
+ import android.net.Uri
+ import android.os.Handler
+ import android.os.Looper
++import android.os.SystemClock
+ import android.util.Log
+ import com.cctv.tv.data.YangshipinChannelParser
+ import com.cctv.tv.model.QualityOption
+@@ -43,6 +44,8 @@
+     private var preferredQualityFn: String = initialPreferredQualityFn
+     private var preferredQualityLabel: String = initialPreferredQualityLabel
+     private var pendingSwitchFallbackRunnable: Runnable? = null
++    private var lastSelfStopAt: Long = 0L
++    private var loadTimeoutPaused: Boolean = false
+ 
+     private val loadTimeoutRunnable = Runnable {
+         callbacks.onStateChanged(PlaybackState.ERROR, "直播加载超时，请重试或切换其他频道")
+@@ -85,7 +88,7 @@
+                     return GeckoResult.fromValue(AllowOrDeny.DENY)
+                 }
+                 val host = uri.host?.lowercase().orEmpty()
+-                return if (host == "www.yangshipin.cn") {
++                return if (isYangshipinHost(host)) {
+                     GeckoResult.fromValue(AllowOrDeny.ALLOW)
+                 } else {
+                     GeckoResult.fromValue(AllowOrDeny.DENY)
+@@ -97,6 +100,12 @@
+                 uri: String?,
+                 error: WebRequestError,
+             ): GeckoResult<String>? {
++                // 切台/重载前我们会主动 session.stop()，它同样会回调 onLoadError，
++                // 直接上报会闪一个假的"页面加载失败"
++                if (SystemClock.elapsedRealtime() - lastSelfStopAt < 1500L) {
++                    Log.i(TAG, "ignore self-caused load error code=${error.code}")
++                    return null
++                }
+                 mainHandler.post {
+                     mainHandler.removeCallbacks(loadTimeoutRunnable)
+                     callbacks.onStateChanged(
+@@ -144,6 +153,11 @@
+         }
+     }
+ 
++    private fun isYangshipinHost(host: String): Boolean {
++        // 站点偶尔会在 apex / 子域之间跳转，精确匹配 www 会导致白屏
++        return host == "yangshipin.cn" || host.endsWith(".yangshipin.cn")
++    }
++
+     private fun installBuiltInBridgeExtension() {
+         val messageDelegate = object : WebExtension.MessageDelegate {
+             override fun onConnect(port: WebExtension.Port) {
+@@ -185,11 +199,13 @@
+                 { error ->
+                     Log.e(TAG, "Failed to install built-in bridge extension", error)
+                     extensionReady = true
+-                    val queuedUrl = pendingLoadUrl
+                     pendingLoadUrl = null
+-                    if (queuedUrl != null) {
+-                        session.loadUri(queuedUrl)
+-                    }
++                    // 没有 content script 就没有 __yspBridge，页面永远等不到 PLAYING，
++                    // 只会落到 65s 的通用"加载超时"。这里必须把真实原因说清楚。
++                    callbacks.onStateChanged(
++                        PlaybackState.ERROR,
++                        "内置播放内核初始化失败，请重启应用或改用 lite 轻量版",
++                    )
+                 },
+             )
+     }
+@@ -249,12 +265,29 @@
+                             callbacks.onStateChanged(PlaybackState.PLAYING, detail)
+                         }
+                         "BUFFERING" -> {
++                            // 已出过画面的缓冲不能被 28s 超时误判为加载失败
++                            if (hasReportedPlayingForGen) {
++                                mainHandler.removeCallbacks(loadTimeoutRunnable)
++                            } else {
++                                armLoadTimeout()
++                            }
+                             callbacks.onStateChanged(PlaybackState.BUFFERING, detail)
+                         }
+                         "VIP_REQUIRED" -> {
+                             hasReportedPlayingForGen = true
+                             mainHandler.removeCallbacks(loadTimeoutRunnable)
+                             callbacks.onStateChanged(PlaybackState.VIP_REQUIRED, detail)
++                        }
++                        "QUALITY_FALLBACK" -> {
++                            callbacks.onStateChanged(PlaybackState.QUALITY_FALLBACK, detail)
++                        }
++                        "ENGINE_UNSUPPORTED" -> {
++                            hasReportedPlayingForGen = true
++                            mainHandler.removeCallbacks(loadTimeoutRunnable)
++                            callbacks.onStateChanged(PlaybackState.ERROR, detail)
++                        }
++                        "DIAGNOSTIC" -> {
++                            Log.i(TAG, "bridge diag: $detail")
+                         }
+                         "ERROR" -> {
+                             hasReportedPlayingForGen = true
+@@ -274,10 +307,8 @@
+                     if (result != "IN_PAGE") {
+                         loadFullPage(currentUrl, incrementGeneration = false)
+                     } else {
+-                        mainHandler.postDelayed(
+-                            loadTimeoutRunnable,
+-                            YangshipinBridgeScripts.LOAD_TIMEOUT_MS,
+-                        )
++                        // 页内切台已成功，2.2s 兜底重载随之取消，等出帧即可
++                        armLoadTimeout()
+                     }
+                 }
+             }
+@@ -324,7 +355,13 @@
+     override fun selectQuality(option: QualityOption) {
+         preferredQualityFn = option.fn
+         preferredQualityLabel = option.label
+-        val port = activePort ?: return
++        val port = activePort
++        if (port == null) {
++            // 桥接端口还没建立时不能假装成功，否则用户会以为画质已切换
++            Log.w(TAG, "selectQuality ignored: bridge port not ready")
++            callbacks.onQualityApplyFailed(option, "BRIDGE_NOT_READY")
++            return
++        }
+         postEval(port, YangshipinBridgeScripts.buildSelectQualityJs(option))
+     }
+ 
+@@ -343,15 +380,18 @@
+         callbacks.onStateChanged(PlaybackState.LOADING, null)
+ 
+         if (extensionReady) {
++            lastSelfStopAt = SystemClock.elapsedRealtime()
+             session.stop()
+             session.loadUri(url)
+         } else {
+             pendingLoadUrl = url
+         }
+-        mainHandler.postDelayed(
+-            loadTimeoutRunnable,
+-            GECKO_INITIAL_LOAD_TIMEOUT_MS,
+-        )
++        armLoadTimeout(GECKO_INITIAL_LOAD_TIMEOUT_MS)
++    }
++
++    private fun armLoadTimeout(delayMs: Long = YangshipinBridgeScripts.LOAD_TIMEOUT_MS) {
++        mainHandler.removeCallbacks(loadTimeoutRunnable)
++        mainHandler.postDelayed(loadTimeoutRunnable, delayMs)
+     }
+ 
+     override fun onResume() {
+@@ -359,9 +399,18 @@
+         if (pageReady) {
+             injectFullscreenAndBridgeScript()
+         }
++        // 只重建"被后台暂停过"的计时器，避免把首次加载的 65s 初始超时改成 28s
++        if (loadTimeoutPaused) {
++            loadTimeoutPaused = false
++            if (!hasReportedPlayingForGen) {
++                armLoadTimeout()
++            }
++        }
+     }
+ 
+     override fun onPause() {
++        mainHandler.removeCallbacks(loadTimeoutRunnable)
++        loadTimeoutPaused = true
+         session.setActive(false)
+     }
+ 
+diff --git a/app/src/lite/java/com/cctv/tv/player/WebViewLivePlayerController.kt b/app/src/lite/java/com/cctv/tv/player/WebViewLivePlayerController.kt
+--- a/app/src/lite/java/com/cctv/tv/player/WebViewLivePlayerController.kt
++++ b/app/src/lite/java/com/cctv/tv/player/WebViewLivePlayerController.kt
+@@ -6,6 +6,7 @@
+ import android.net.Uri
+ import android.os.Handler
+ import android.os.Looper
++import android.util.Log
+ import android.view.View
+ import android.view.ViewGroup
+ import android.webkit.CookieManager
+@@ -39,6 +40,7 @@
+     private var preferredQualityLabel: String = initialPreferredQualityLabel
+     private var customView: View? = null
+     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
++    private var loadTimeoutPaused: Boolean = false
+ 
+     private val loadTimeoutRunnable = Runnable {
+         callbacks.onStateChanged(PlaybackState.ERROR, "直播加载超时，请重试或切换其他频道")
+@@ -62,6 +64,8 @@
+         settings.javaScriptEnabled = true
+         settings.domStorageEnabled = true
+         settings.mediaPlaybackRequiresUserGesture = false
++        // 央视频部分 CDN 仍可能下发 http 分片，这里保持宽松以免直接黑屏；
++        // 如需收紧请先在真机上确认所有流地址均为 https（见审查报告 M-7）
+         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+         settings.useWideViewPort = true
+         settings.loadWithOverviewMode = true
+@@ -169,8 +173,13 @@
+         if (scheme != "http" && scheme != "https") {
+             return true
+         }
++        // 站点偶尔会在 apex / 子域之间跳转，精确匹配 www 会导致白屏
+         val host = uri.host?.lowercase().orEmpty()
+-        return host != "www.yangshipin.cn"
++        return !isYangshipinHost(host)
++    }
++
++    private fun isYangshipinHost(host: String): Boolean {
++        return host == "yangshipin.cn" || host.endsWith(".yangshipin.cn")
+     }
+ 
+     override fun loadTvHomeAutoCctv13() {
+@@ -200,7 +209,7 @@
+             if (result != "IN_PAGE") {
+                 loadFullPage(channel.liveUrl, incrementGeneration = false)
+             } else {
+-                mainHandler.postDelayed(loadTimeoutRunnable, YangshipinBridgeScripts.LOAD_TIMEOUT_MS)
++                armLoadTimeout()
+             }
+         }
+     }
+@@ -208,7 +217,15 @@
+     override fun selectQuality(option: QualityOption) {
+         preferredQualityFn = option.fn
+         preferredQualityLabel = option.label
+-        webView.evaluateJavascript(YangshipinBridgeScripts.buildSelectQualityJs(option), null)
++        webView.evaluateJavascript(YangshipinBridgeScripts.buildSelectQualityJs(option)) { raw ->
++            val result = raw?.trim('"').orEmpty()
++            if (result != "SWITCHED") {
++                // NO_PLAYER / NOT_FOUND / FAILED 都是"看起来切换了但根本没生效"，
++                // 以前这里直接丢弃返回值，用户只会看到一句假的"已切换"
++                Log.w(TAG, "selectQuality rejected by page: $result")
++                callbacks.onQualityApplyFailed(option, result)
++            }
++        }
+     }
+ 
+     override fun reload() {
+@@ -224,7 +241,12 @@
+         callbacks.onStateChanged(PlaybackState.LOADING, null)
+         webView.stopLoading()
+         webView.loadUrl(url)
+-        mainHandler.postDelayed(loadTimeoutRunnable, YangshipinBridgeScripts.INITIAL_LOAD_TIMEOUT_MS)
++        armLoadTimeout(YangshipinBridgeScripts.INITIAL_LOAD_TIMEOUT_MS)
++    }
++
++    private fun armLoadTimeout(delayMs: Long = YangshipinBridgeScripts.LOAD_TIMEOUT_MS) {
++        mainHandler.removeCallbacks(loadTimeoutRunnable)
++        mainHandler.postDelayed(loadTimeoutRunnable, delayMs)
+     }
+ 
+     override fun onResume() {
+@@ -233,18 +255,34 @@
+         if (pageReady) {
+             injectFullscreenAndBridgeScript()
+         }
++        // 只有"在后台被暂停过"的计时器才需要在回前台时重建，
++        // 否则首次启动会把 45s 的初始超时误改成 28s
++        if (loadTimeoutPaused) {
++            loadTimeoutPaused = false
++            if (!hasReportedPlayingForGen) {
++                armLoadTimeout()
++            }
++        }
+     }
+ 
+     override fun onPause() {
++        mainHandler.removeCallbacks(loadTimeoutRunnable)
++        loadTimeoutPaused = true
+         webView.onPause()
+     }
+ 
+     override fun destroy() {
+         mainHandler.removeCallbacksAndMessages(null)
+         customViewCallback?.onCustomViewHidden()
++        customView?.let { view ->
++            (view.parent as? ViewGroup)?.removeView(view)
++        }
++        customView = null
++        customViewCallback = null
+         webView.removeJavascriptInterface(JS_BRIDGE_NAME)
+         webView.stopLoading()
+         webView.loadUrl("about:blank")
++        (webView.parent as? ViewGroup)?.removeView(webView)
+         webView.destroy()
+     }
+ 
+@@ -268,11 +306,7 @@
+             lastExtractedSignature = signature
+             mainHandler.post {
+                 if (!hasReportedPlayingForGen) {
+-                    mainHandler.removeCallbacks(loadTimeoutRunnable)
+-                    mainHandler.postDelayed(
+-                        loadTimeoutRunnable,
+-                        YangshipinBridgeScripts.LOAD_TIMEOUT_MS,
+-                    )
++                    armLoadTimeout()
+                 }
+                 callbacks.onChannelsExtracted(parsed)
+             }
+@@ -306,6 +340,12 @@
+                         callbacks.onStateChanged(PlaybackState.PLAYING, detail)
+                     }
+                     "BUFFERING" -> {
++                        // 已经出过画面的缓冲，不应被 28s 超时当成"加载失败"；没出过画面的则重新计时
++                        if (hasReportedPlayingForGen) {
++                            mainHandler.removeCallbacks(loadTimeoutRunnable)
++                        } else {
++                            armLoadTimeout()
++                        }
+                         callbacks.onStateChanged(PlaybackState.BUFFERING, detail)
+                     }
+                     "VIP_REQUIRED" -> {
+@@ -313,6 +353,17 @@
+                         mainHandler.removeCallbacks(loadTimeoutRunnable)
+                         callbacks.onStateChanged(PlaybackState.VIP_REQUIRED, detail)
+                     }
++                    "QUALITY_FALLBACK" -> {
++                        callbacks.onStateChanged(PlaybackState.QUALITY_FALLBACK, detail)
++                    }
++                    "ENGINE_UNSUPPORTED" -> {
++                        hasReportedPlayingForGen = true
++                        mainHandler.removeCallbacks(loadTimeoutRunnable)
++                        callbacks.onStateChanged(PlaybackState.ERROR, detail)
++                    }
++                    "DIAGNOSTIC" -> {
++                        Log.i(TAG, "bridge diag: $detail")
++                    }
+                     "ERROR" -> {
+                         hasReportedPlayingForGen = true
+                         mainHandler.removeCallbacks(loadTimeoutRunnable)
+@@ -325,5 +376,6 @@
+ 
+     companion object {
+         private const val JS_BRIDGE_NAME = "AndroidTvBridge"
++        private const val TAG = "WebViewLivePlayer"
+     }
+ }
+diff --git a/app/src/main/java/com/cctv/tv/MainActivity.kt b/app/src/main/java/com/cctv/tv/MainActivity.kt
+--- a/app/src/main/java/com/cctv/tv/MainActivity.kt
++++ b/app/src/main/java/com/cctv/tv/MainActivity.kt
+@@ -51,6 +51,11 @@
+     private var qualityFocusedPosition: Int = 0
+     private var isQualityMenuOpen: Boolean = false
+ 
++    // 页面真正上报的画质（用来判断"切换是否真的生效"）
++    private var confirmedQualityFn: String = ""
++    private var pendingQualityOption: QualityOption? = null
++    private var rollbackQualityOption: QualityOption? = null
++
+     private var pendingSwitchRunnable: Runnable? = null
+     private var lastBackPressedAtMs: Long = 0L
+ 
+@@ -62,6 +67,16 @@
+             binding.noticePillText.visibility = View.GONE
+             binding.noticePillText.alpha = 1f
+         }.start()
++    }
++    // 画质切换如果 6 秒内没有被页面确认，就回滚 UI 并提示不可用
++    private val qualityConfirmTimeoutRunnable = Runnable {
++        val pending = pendingQualityOption
++        if (pending != null) {
++            pendingQualityOption = null
++            if (confirmedQualityFn != pending.fn) {
++                revertQualitySelection(getString(R.string.quality_unavailable_format, pending.label))
++            }
++        }
+     }
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+@@ -136,6 +151,15 @@
+                 onStateChanged = { state, detail ->
+                     handlePlaybackState(state, detail)
+                 },
++                onQualityApplyFailed = { option, _ ->
++                    if (pendingQualityOption?.fn == option.fn || activeQualityFn == option.fn) {
++                        hideQualityConfirmTimeout()
++                        pendingQualityOption = null
++                        revertQualitySelection(
++                            getString(R.string.quality_unavailable_format, option.label),
++                        )
++                    }
++                },
+             ),
+         )
+     }
+@@ -234,6 +258,9 @@
+     private fun handleChannelsExtracted(extracted: List<TvChannel>) {
+         if (extracted.isEmpty()) return
+ 
++        // 列表整体替换后旧下标可能已经指向另一个频道，先记下正在播的频道身份
++        val playing = allChannels.getOrNull(currentChannelIndex)
++
+         val existingPrograms = allChannels
+             .filter { !it.nowPlaying.isNullOrBlank() && it.pid.isNotBlank() }
+             .associate { it.pid to it.nowPlaying }
+@@ -241,6 +268,22 @@
+         allChannels = extracted.map { ch ->
+             val knownProgram = existingPrograms[ch.pid]
+             if (knownProgram != null) ch.copy(nowPlaying = knownProgram) else ch
++        }
++
++        if (playing != null && currentChannelIndex >= 0) {
++            val reResolved = if (playing.pid.isNotBlank()) {
++                allChannels.indexOfFirst { it.pid == playing.pid }
++            } else {
++                allChannels.indexOfFirst {
++                    it.name == playing.name && it.category == playing.category
++                }
++            }
++            currentChannelIndex = if (reResolved >= 0) {
++                reResolved
++            } else {
++                currentChannelIndex.coerceIn(0, allChannels.lastIndex)
++            }
++            allChannels.getOrNull(currentChannelIndex)?.let { channelAdapter.updatePlayingChannel(it) }
+         }
+ 
+         updateCategoryTabLabels()
+@@ -290,13 +333,28 @@
+         if (options.isNotEmpty()) {
+             availableQualities = options
+         }
++        val pending = pendingQualityOption
++        val pendingMismatch = pending != null && activeFn != pending.fn
+         if (activeFn.isNotBlank()) {
+-            activeQualityFn = activeFn
+-        }
+-        if (activeLabel.isNotBlank()) {
++            confirmedQualityFn = activeFn
++            if (!pendingMismatch) {
++                activeQualityFn = activeFn
++            }
++        }
++        if (activeLabel.isNotBlank() && !pendingMismatch) {
+             currentQualityLabel = activeLabel
+             binding.osdQualityBadge.text = activeLabel
+         }
++
++        // 页面确认切换成功后，才落盘偏好并提示"已切换"
++        if (pending != null && activeFn == pending.fn) {
++            hideQualityConfirmTimeout()
++            pendingQualityOption = null
++            rollbackQualityOption = null
++            persistPreferredQuality(QualityOption(activeFn, currentQualityLabel))
++            showNotice(getString(R.string.quality_switched_format, currentQualityLabel))
++        }
++
+         if (isQualityMenuOpen && availableQualities.isNotEmpty()) {
+             val activePos = availableQualities.indexOfFirst { it.fn == activeQualityFn }
+             val highlight = qualityFocusedPosition.coerceIn(0, availableQualities.lastIndex)
+@@ -354,24 +412,60 @@
+ 
+     private fun applyQualitySelection(option: QualityOption) {
+         closeQualityMenu()
+-        val alreadyActive = option.fn == activeQualityFn
+-        activeQualityFn = option.fn
+-        currentQualityLabel = option.label
+-        binding.osdQualityBadge.text = option.label
+-
++        hideQualityConfirmTimeout()
++
++        if (option.fn == confirmedQualityFn) {
++            // 已经是页面当前生效的画质，只同步偏好与 UI
++            activeQualityFn = option.fn
++            currentQualityLabel = option.label
++            binding.osdQualityBadge.text = option.label
++            persistPreferredQuality(option)
++        } else {
++            pendingQualityOption = option
++            rollbackQualityOption = if (activeQualityFn.isNotBlank() && activeQualityFn != option.fn) {
++                QualityOption(activeQualityFn, currentQualityLabel)
++            } else {
++                null
++            }
++            activeQualityFn = option.fn
++            currentQualityLabel = option.label
++            binding.osdQualityBadge.text = option.label
++            playerController.selectQuality(option)
++            // 成功提示由页面回执触发，避免"提示成功但其实没切换"
++            mainHandler.postDelayed(qualityConfirmTimeoutRunnable, QUALITY_CONFIRM_TIMEOUT_MS)
++        }
++
++        if (currentChannelIndex in allChannels.indices) {
++            showOsdBanner(allChannels[currentChannelIndex])
++        }
++    }
++
++    private fun persistPreferredQuality(option: QualityOption) {
+         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+             .edit()
+             .putString(KEY_PREFERRED_QUALITY_FN, option.fn)
+             .putString(KEY_PREFERRED_QUALITY_LABEL, option.label)
+             .apply()
+-
+-        if (!alreadyActive) {
+-            playerController.selectQuality(option)
+-            showNotice(getString(R.string.quality_switched_format, option.label))
+-        }
+-        if (currentChannelIndex in allChannels.indices) {
+-            showOsdBanner(allChannels[currentChannelIndex])
+-        }
++    }
++
++    private fun hideQualityConfirmTimeout() {
++        mainHandler.removeCallbacks(qualityConfirmTimeoutRunnable)
++    }
++
++    private fun revertQualitySelection(message: String) {
++        hideQualityConfirmTimeout()
++        pendingQualityOption = null
++        val fallback = rollbackQualityOption
++        rollbackQualityOption = null
++        if (fallback != null) {
++            activeQualityFn = fallback.fn
++            currentQualityLabel = fallback.label
++        } else {
++            activeQualityFn = ""
++            currentQualityLabel = getString(R.string.default_quality_label)
++        }
++        binding.osdQualityBadge.text = currentQualityLabel
++        showNotice(message)
+     }
+ 
+     private fun updateCategoryTabLabels() {
+@@ -571,6 +665,21 @@
+                 hideLoadingOverlay()
+                 val msg = detail?.takeIf { it.isNotBlank() } ?: getString(R.string.vip_default_detail)
+                 showErrorOverlay(getString(R.string.vip_title), msg)
++            }
++            PlaybackState.QUALITY_FALLBACK -> {
++                // 会员画质自动回落：同步修正本地偏好，避免下次启动再撞一次会员墙
++                hideQualityConfirmTimeout()
++                pendingQualityOption = null
++                rollbackQualityOption = null
++                if (activeQualityFn == "fhd" || activeQualityFn == "vr_4k") {
++                    val fallback = availableQualities.firstOrNull { it.fn == "hd" }
++                    activeQualityFn = fallback?.fn ?: "hd"
++                    currentQualityLabel = fallback?.label
++                        ?: getString(R.string.default_quality_label)
++                    binding.osdQualityBadge.text = currentQualityLabel
++                    persistPreferredQuality(QualityOption(activeQualityFn, currentQualityLabel))
++                }
++                showNotice(getString(R.string.quality_vip_fallback))
+             }
+             PlaybackState.ERROR -> {
+                 hideLoadingOverlay()
+@@ -971,6 +1080,7 @@
+         private const val KEY_PREFERRED_QUALITY_FN = "preferred_quality_fn"
+         private const val KEY_PREFERRED_QUALITY_LABEL = "preferred_quality_label"
+         private const val CHANNEL_ZAP_DEBOUNCE_MS = 320L
++        private const val QUALITY_CONFIRM_TIMEOUT_MS = 6000L
+         private const val OSD_AUTO_HIDE_MS = 4500L
+         private const val NUMBER_ZAP_TIMEOUT_MS = 1100L
+         private const val EXIT_CONFIRM_WINDOW_MS = 2000L
+diff --git a/app/src/main/java/com/cctv/tv/player/LivePlayerController.kt b/app/src/main/java/com/cctv/tv/player/LivePlayerController.kt
+--- a/app/src/main/java/com/cctv/tv/player/LivePlayerController.kt
++++ b/app/src/main/java/com/cctv/tv/player/LivePlayerController.kt
+@@ -9,6 +9,7 @@
+     BUFFERING,
+     PLAYING,
+     VIP_REQUIRED,
++    QUALITY_FALLBACK,
+     ERROR,
+ }
+ 
+@@ -21,6 +22,7 @@
+         options: List<QualityOption>,
+     ) -> Unit,
+     val onStateChanged: (state: PlaybackState, detail: String?) -> Unit,
++    val onQualityApplyFailed: (option: QualityOption, reason: String) -> Unit = { _, _ -> },
+ )
+ 
+ interface LivePlayerController {
+diff --git a/app/src/main/java/com/cctv/tv/player/YangshipinBridgeScripts.kt b/app/src/main/java/com/cctv/tv/player/YangshipinBridgeScripts.kt
+--- a/app/src/main/java/com/cctv/tv/player/YangshipinBridgeScripts.kt
++++ b/app/src/main/java/com/cctv/tv/player/YangshipinBridgeScripts.kt
+@@ -32,6 +32,7 @@
+                 if (typeof window.__yspPrevSrc === 'undefined') window.__yspPrevSrc = '';
+                 if (typeof window.__yspExpectedStreamId === 'undefined') window.__yspExpectedStreamId = '';
+                 if (typeof window.__yspReportedGen === 'undefined') window.__yspReportedGen = -1;
++                if (typeof window.__yspFallbackReportedGen === 'undefined') window.__yspFallbackReportedGen = -1;
+                 if (typeof window.__yspAutoRetries === 'undefined') window.__yspAutoRetries = 0;
+                 if (typeof window.__yspLastRetryAt === 'undefined') window.__yspLastRetryAt = 0;
+                 if (typeof window.__yspPreferredFn === 'undefined') window.__yspPreferredFn = $prefFnJson;
+@@ -40,6 +41,11 @@
+                 if (typeof window.__yspPendingQualityFn === 'undefined') window.__yspPendingQualityFn = '';
+                 if (typeof window.__yspPendingQualityAt === 'undefined') window.__yspPendingQualityAt = 0;
+                 if (typeof window.__yspLastQualityStateKey === 'undefined') window.__yspLastQualityStateKey = '';
++                if (typeof window.__yspQualityTryCount === 'undefined') window.__yspQualityTryCount = 0;
++                if (typeof window.__yspQualityTriedAt === 'undefined') window.__yspQualityTriedAt = 0;
++                if (typeof window.__yspQualityFailedFn === 'undefined') window.__yspQualityFailedFn = '';
++                if (typeof window.__yspPrevVideo === 'undefined') window.__yspPrevVideo = null;
++                if (typeof window.__yspEngineChecked === 'undefined') window.__yspEngineChecked = false;
+ 
+                 var STYLE_ID = 'ysp-tv-fullscreen-style';
+                 if (!document.getElementById(STYLE_ID)) {
+@@ -164,9 +170,20 @@
+                         }
+ 
+                         if (cctv.length === 0 && weishi.length === 0) return;
+-                        var sig = cctv.length + ':' + weishi.length + ':'
+-                            + (cctv[0] ? (cctv[0].pid || cctv[0].name) : '') + ':'
+-                            + (weishi[0] ? (weishi[0].pid || weishi[0].name) : '');
++                        // 完整列表签名：任一频道的 pid/名称/VIP 状态变化都要触发重新上报，
++                        // 旧实现只取"长度 + 首项"，中间频道上下线时列表永远不刷新。
++                        var buildSigPart = function(list) {
++                            var parts = [];
++                            for (var s = 0; s < list.length; s++) {
++                                parts.push(
++                                    (list[s].pid || '') + '/' + (list[s].name || '')
++                                    + '/' + (list[s].isVip ? 1 : 0)
++                                    + (list[s].isLimitedFree ? 1 : 0)
++                                );
++                            }
++                            return parts.join(',');
++                        };
++                        var sig = cctv.length + ':' + buildSigPart(cctv) + '|' + weishi.length + ':' + buildSigPart(weishi);
+                         if (window.__yspLastChanSig === sig) return;
+                         window.__yspLastChanSig = sig;
+                         bridge.onChannelsJson(sig, JSON.stringify({ cctv: cctv, weishi: weishi }));
+@@ -207,12 +224,35 @@
+                     } catch (e) {}
+                 }
+ 
++                // 蓝光 1080P(fhd) / VR 4K 在央视频属于会员画质。用它们请求直播时非会员会撞会员墙，
++                // 而 __yspPreferredFn 会被后续每个频道继承，表现就是"所有频道突然都要会员"。
++                // 命中会员墙时自动回落到高清 540P，并让原生侧同步回滚已持久化的偏好。
++                function vipQualityFallback() {
++                    var pref = String(window.__yspPreferredFn || '');
++                    if (pref !== 'fhd' && pref !== 'vr_4k') return false;
++                    window.__yspPreferredFn = 'hd';
++                    window.__yspPreferredLabel = '高清 540P';
++                    window.__yspQualitySwitchedKey = '';
++                    window.__yspQualityTryCount = 0;
++                    window.__yspQualityFailedFn = '';
++                    window.__yspPendingQualityFn = '';
++                    return true;
++                }
++
+                 function checkVipOverlay() {
+                     try {
+                         var vipEl = document.querySelector('.loading1.black-bg');
+                         if (vipEl && vipEl.style.display !== 'none') {
+                             var txt = (vipEl.textContent || '').trim();
+                             if (txt.indexOf('VIP') >= 0 || txt.indexOf('会员') >= 0 || txt.indexOf('版权') >= 0) {
++                                // 会员画质优先自动回落，不要把整个频道当成 VIP 锁死
++                                if (vipQualityFallback()) {
++                                    if (window.__yspFallbackReportedGen !== window.__yspGen) {
++                                        window.__yspFallbackReportedGen = window.__yspGen;
++                                        notifyState('QUALITY_FALLBACK', '该画质需要会员，已切回 高清 540P');
++                                    }
++                                    return false;
++                                }
+                                 if (window.__yspReportedGen !== window.__yspGen) {
+                                     window.__yspReportedGen = window.__yspGen;
+                                     notifyState('VIP_REQUIRED', txt.indexOf('版权') >= 0 ? '该时段暂无网络直播版权' : '该频道为央视频 VIP 会员专享频道');
+@@ -323,22 +363,47 @@
+                         var activeFn = String((controlBar && controlBar.qualityNum) || player.currDef || '');
+                         var target = findTargetQualityItem(qList);
+                         if (target && target.fn) {
++                            var targetFn = String(target.fn);
+                             if (!window.__yspPreferredFn) {
+-                                window.__yspPreferredFn = String(target.fn);
++                                window.__yspPreferredFn = targetFn;
+                             }
+                             var curPid = String((vm.tvIndex && vm.tvIndex.pid) || '');
+-                            var switchKey = curPid + ':' + target.fn;
+-
+-                            if (activeFn && activeFn !== String(target.fn) && window.__yspQualitySwitchedKey !== switchKey) {
++                            var switchKey = curPid + ':' + targetFn;
++
++                            if (activeFn === targetFn) {
++                                // 只有真的观察到目标画质生效，才算成功并落盘去重键
+                                 window.__yspQualitySwitchedKey = switchKey;
+-                                window.__yspPendingQualityFn = String(target.fn);
+-                                window.__yspPendingQualityAt = Date.now();
+-                                if (controlBar && typeof controlBar.setQuality === 'function') {
+-                                    controlBar.setQuality(target);
+-                                } else if (typeof player.onChangeQuality === 'function') {
+-                                    player.onChangeQuality(target);
+-                                }
+-                                return true;
++                                window.__yspQualityTryCount = 0;
++                                window.__yspQualityFailedFn = '';
++                            } else if (window.__yspQualityFailedFn !== switchKey) {
++                                if (window.__yspQualitySwitchedKey !== switchKey) {
++                                    window.__yspQualitySwitchedKey = switchKey;
++                                    window.__yspQualityTryCount = 0;
++                                }
++                                var qualityTries = window.__yspQualityTryCount || 0;
++                                var qualityStale = (Date.now() - (window.__yspQualityTriedAt || 0)) > 5000;
++                                // activeFn 为空表示播放器还没回填当前画质，是"未知"而不是"已一致"，
++                                // 旧逻辑在这里直接短路，导致偏好画质永远不会被应用
++                                if (qualityTries < 2 && qualityStale) {
++                                    window.__yspQualityTryCount = qualityTries + 1;
++                                    window.__yspQualityTriedAt = Date.now();
++                                    window.__yspPendingQualityFn = targetFn;
++                                    window.__yspPendingQualityAt = Date.now();
++                                    var qualityIssued = false;
++                                    if (controlBar && typeof controlBar.setQuality === 'function') {
++                                        controlBar.setQuality(target);
++                                        qualityIssued = true;
++                                    } else if (typeof player.onChangeQuality === 'function') {
++                                        player.onChangeQuality(target);
++                                        qualityIssued = true;
++                                    }
++                                    if (qualityIssued) return true;
++                                }
++                                if (qualityTries >= 2 && qualityStale) {
++                                    // 两次尝试仍未生效：本频道放弃，避免每 900ms 反复重试
++                                    window.__yspQualityFailedFn = switchKey;
++                                    window.__yspPendingQualityFn = '';
++                                }
+                             }
+                         }
+ 
+@@ -390,10 +455,13 @@
+ 
+                     var curSrc = video.currentSrc || video.src || '';
+                     var elapsed = Date.now() - (window.__yspSwitchAt || 0);
++                    var videoRecreated = !!window.__yspPrevVideo && video !== window.__yspPrevVideo;
+                     var matchesNewChannel = (window.__yspSwitchAt === 0)
+                         || (window.__yspExpectedStreamId && video.id === ('myvideo' + window.__yspExpectedStreamId))
+                         || (curSrc && curSrc !== window.__yspPrevSrc && elapsed >= 450)
+-                        || (elapsed >= 2400);
++                        // 时间兜底必须同时"元素被重建"才算换台：站点切台一般复用同一个 <video>，
++                        // 只按时间放行会在旧流还在播时误报 PLAYING，出现"闪台"
++                        || (videoRecreated && elapsed >= 2400);
+ 
+                     if (!video.__yspTvBound) {
+                         video.__yspTvBound = true;
+@@ -434,6 +502,47 @@
+                     }
+                 }
+ 
++                // 一次性能力自检：站点播放器在 getLiveUrlsByVid 第一步就是 WebAssembly 检测，
++                // 不支持时直接 errorInfos={errCode:"100_wasm"}，页面只会显示"点击重试/请求数据错误"。
++                // 这里把真实原因直接上报给原生，避免用户误以为是网络问题。
++                if (!window.__yspEngineChecked) {
++                    window.__yspEngineChecked = true;
++                    var engineProblem = '';
++                    try {
++                        if (!(window.WebAssembly && typeof WebAssembly.instantiate === 'function')) {
++                            engineProblem = '当前设备系统 WebView 版本过低（不支持 WebAssembly），请安装 compat 兼容版';
++                        }
++                    } catch (eEngine) {
++                        engineProblem = '当前设备播放内核不可用，请安装 compat 兼容版';
++                    }
++                    if (engineProblem) {
++                        notifyState('ENGINE_UNSUPPORTED', engineProblem);
++                    }
++                }
++
++                // 站点改版自检：把关键耦合点是否还在上报一次，方便线上区分"网络问题"与"页面改版"
++                if (!window.__yspDiagSent) {
++                    window.__yspDiagSent = true;
++                    setTimeout(function() {
++                        try {
++                            var dvm = window.__yspFindTvVm ? window.__yspFindTvVm() : null;
++                            var dplayer = dvm && dvm.${'$'}refs ? dvm.${'$'}refs.player : null;
++                            var dcb = dplayer && dplayer.myPoster && dplayer.myPoster.${'$'}refs
++                                ? dplayer.myPoster.${'$'}refs.controlBar
++                                : null;
++                            var diag = [
++                                'vm=' + (dvm ? 1 : 0),
++                                'tabA=' + (dvm && dvm.tabA ? dvm.tabA.length : 0),
++                                'tabB=' + (dvm && dvm.tabB ? dvm.tabB.length : 0),
++                                'controlBar=' + (dcb ? 1 : 0),
++                                'quality=' + (dcb && dcb.qualityList ? dcb.qualityList.length : 0),
++                                'video=' + (document.querySelector('video[id^="myvideo"]') ? 1 : 0)
++                            ].join(',');
++                            notifyState('DIAGNOSTIC', diag);
++                        } catch (eDiag) {}
++                    }, 5000);
++                }
++
+                 enforceVideoFullscreen();
+ 
+                 if (!window.__yspTvWatcherStarted) {
+@@ -449,7 +558,7 @@
+         channel: TvChannel,
+         notifyViaBridge: Boolean = false,
+     ): String {
+-        val categoryKey = if (channel.category == ChannelCategory.WEISHI) "WEISHI" else "CCTV"
++        val selectIndex = if (channel.category == ChannelCategory.WEISHI) 1 else 0
+         val pidJson = JSONObject.quote(channel.pid)
+         val streamIdJson = JSONObject.quote(channel.streamId.orEmpty())
+         val bridgeCallback = if (notifyViaBridge) {
+@@ -473,17 +582,21 @@
+                 window.__yspExpectedStreamId = $streamIdJson;
+                 var curVideo = document.querySelector('video');
+                 window.__yspPrevSrc = curVideo ? (curVideo.currentSrc || curVideo.src || '') : '';
++                window.__yspPrevVideo = curVideo || null;
+                 window.__yspReportedGen = -1;
++                window.__yspFallbackReportedGen = -1;
+                 window.__yspAutoRetries = 0;
+                 window.__yspLastRetryAt = 0;
+                 window.__yspQualitySwitchedKey = '';
+                 window.__yspPendingQualityFn = '';
++                window.__yspQualityTryCount = 0;
++                window.__yspQualityFailedFn = '';
+ 
+                 var switched = false;
+                 try {
+                     var vm = window.__yspFindTvVm ? window.__yspFindTvVm() : null;
+                     if (vm && Array.isArray(vm.tabA) && Array.isArray(vm.tabB)) {
+-                        var list = ('$categoryKey' === 'WEISHI') ? vm.tabB : vm.tabA;
++                        var list = ($selectIndex === 1) ? vm.tabB : vm.tabA;
+                         var target = null;
+                         if ($pidJson) {
+                             for (var i = 0; i < list.length; i++) {
+@@ -494,7 +607,7 @@
+                             target = list[${channel.categoryIndex}];
+                         }
+                         if (target && typeof vm.changeTV === 'function') {
+-                            vm.selectIndex = ('$categoryKey' === 'WEISHI') ? 1 : 0;
++                            vm.selectIndex = $selectIndex;
+                             if (vm.tvIndex && String(vm.tvIndex.pid) === String(target.pid)) {
+                                 if (typeof vm.init === 'function') vm.init();
+                             } else {
+@@ -508,9 +621,9 @@
+                 if (!switched) {
+                     try {
+                         var tabs = document.querySelectorAll('.tv-main-con-r-tab > .tv-main-con-r-tab-img');
+-                        var tabIdx = ('$categoryKey' === 'WEISHI') ? 1 : 0;
++                        var tabIdx = $selectIndex;
+                         if (tabs && tabs[tabIdx]) tabs[tabIdx].click();
+-                        var sel = ('$categoryKey' === 'WEISHI')
++                        var sel = ($selectIndex === 1)
+                             ? '.tv-main-con-r-list-left-imgb'
+                             : '.tv-main-con-r-list-left-imga';
+                         var items = document.querySelectorAll(sel);
+@@ -535,6 +648,12 @@
+                 window.__yspPreferredFn = $fnJson;
+                 window.__yspPreferredLabel = $labelJson;
+                 window.__yspLastQualityStateKey = '';
++                // 手动选画质时重置重试/失败状态，保证"用户重新选一次"能够再次尝试
++                window.__yspQualitySwitchedKey = '';
++                window.__yspQualityTryCount = 0;
++                window.__yspQualityTriedAt = 0;
++                window.__yspQualityFailedFn = '';
++                window.__yspFallbackReportedGen = -1;
+                 try {
+                     var vm = window.__yspFindTvVm ? window.__yspFindTvVm() : null;
+                     var player = vm && vm.${'$'}refs ? vm.${'$'}refs.player : null;
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -15,6 +15,8 @@
+     <string name="quality_active_badge">当前</string>
+     <string name="quality_loading_notice">正在获取可用画质，请稍候…</string>
+     <string name="quality_switched_format">已切换画质：%1$s</string>
++    <string name="quality_unavailable_format">「%1$s」当前不可用，已切回原画质</string>
++    <string name="quality_vip_fallback">该画质需要会员，已切回 高清 540P</string>
+     <string name="remote_hint_quality">▲▼ 选择  ·  OK 确认  ·  返回 关闭</string>
+     <string name="now_playing_prefix">正在播出：</string>
+     <string name="epg_default_cctv">央视频 · CCTV 高清直播</string>

@@ -1,0 +1,22 @@
+{
+  "manifest_version": 2,
+  "name": "CCTV TV Yangshipin Bridge",
+  "version": "1.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "ysp-bridge@cctv.tv"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.yangshipin.cn/tv/*"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "permissions": [
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "geckoViewAddons"
+  ]
+}

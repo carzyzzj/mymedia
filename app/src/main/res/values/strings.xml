@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">央视直播TV</string>
+    <string name="loading_channels">正在从央视频获取 CCTV 与卫视列表…</string>
+    <string name="loading_channel_stream">正在缓冲 %1$s 直播信号…</string>
+    <string name="channel_list_title">电视频道</string>
+    <string name="channel_list_source">来源：yangshipin.cn/tv/home</string>
+    <string name="channel_count_format">%1$d 个频道</string>
+    <string name="tab_cctv">CCTV</string>
+    <string name="tab_weishi">卫视</string>
+    <string name="live_badge">LIVE</string>
+    <string name="default_quality_label">高清 540P</string>
+    <string name="playing_badge">播放中</string>
+    <string name="quality_menu_title">画质选择</string>
+    <string name="menu_boot_auto_start_title">开机自动播放</string>
+    <string name="boot_auto_start_enabled_notice">已开启：开机后自动进入 CCTV13 直播</string>
+    <string name="boot_auto_start_disabled_notice">已关闭开机自动播放</string>
+    <string name="menu_toggle_on">开</string>
+    <string name="menu_toggle_off">关</string>
+    <string name="menu_wake_refresh_title">唤醒后自动刷新</string>
+    <string name="wake_refresh_enabled_notice">已开启：休眠唤醒后自动重新连接直播</string>
+    <string name="wake_refresh_disabled_notice">已关闭休眠唤醒自动刷新</string>
+    <string name="wake_refresh_notice">已从休眠唤醒，正在重新连接直播…</string>
+    <string name="wake_recovering_status">正在恢复直播画面…</string>
+    <string name="wake_recovered_notice">直播画面已恢复</string>
+    <string name="wake_recover_failed_detail">唤醒后无法重新连接直播，请按「重新加载」或切换频道</string>
+    <string name="quality_active_badge">当前</string>
+    <string name="quality_loading_notice">正在获取可用画质，请稍候…</string>
+    <string name="quality_switched_format">已切换画质：%1$s</string>
+    <string name="quality_unavailable_format">「%1$s」当前不可用，已切回原画质</string>
+    <string name="quality_vip_fallback">该画质需要会员，已切回 高清 540P</string>
+    <string name="remote_hint_quality">▲▼ 选择  ·  OK 确认/开关  ·  返回 关闭</string>
+    <string name="now_playing_prefix">正在播出：</string>
+    <string name="epg_default_cctv">央视频 · CCTV 高清直播</string>
+    <string name="epg_default_weishi">央视频 · 卫视高清直播</string>
+    <string name="remote_hint_osd">▲▼ 换台   ·   OK 频道   ·   菜单 画质</string>
+    <string name="remote_hint_drawer">◄► CCTV/卫视  ·  ▲▼ 选台  ·  OK 播放  ·  返回 关闭</string>
+    <string name="press_back_again_to_exit">再按一次返回键退出央视直播</string>
+    <string name="error_title">直播信号加载失败</string>
+    <string name="vip_title">VIP 专享频道</string>
+    <string name="vip_default_detail">该频道需要央视频 VIP 会员，请按上下键或打开频道列表切换其他免费频道</string>
+    <string name="error_retry">重新加载</string>
+    <string name="error_open_list">切换其他频道</string>
+</resources>

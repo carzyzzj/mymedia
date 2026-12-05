@@ -1,0 +1,700 @@
+--- a/app/src/compat/java/com/cctv/tv/player/GeckoLivePlayerController.kt
++++ b/app/src/compat/java/com/cctv/tv/player/GeckoLivePlayerController.kt
+@@ -44,10 +44,11 @@
+     private var preferredQualityFn: String = initialPreferredQualityFn
+     private var preferredQualityLabel: String = initialPreferredQualityLabel
+     private var pendingSwitchFallbackRunnable: Runnable? = null
+     private var lastSelfStopAt: Long = 0L
+     private var loadTimeoutPaused: Boolean = false
++    private var wakeRecoveryPending: Boolean = false
+ 
+     private val loadTimeoutRunnable = Runnable {
+         callbacks.onStateChanged(PlaybackState.ERROR, "直播加载超时，请重试或切换其他频道")
+     }
+ 
+@@ -292,10 +293,20 @@
+                         "ERROR" -> {
+                             hasReportedPlayingForGen = true
+                             mainHandler.removeCallbacks(loadTimeoutRunnable)
+                             callbacks.onStateChanged(PlaybackState.ERROR, detail)
+                         }
++                        "WAKE_READY" -> {
++                            wakeRecoveryPending = false
++                            Log.i(TAG, "wake watchdog ready ($detail)")
++                            callbacks.onWakeRecovered()
++                        }
++                        "WAKE_STALLED" -> {
++                            wakeRecoveryPending = false
++                            Log.w(TAG, "wake watchdog stalled ($detail)")
++                            callbacks.onWakeStalled(detail.orEmpty())
++                        }
+                     }
+                 }
+             }
+             "onSwitchResult" -> {
+                 val generation = payload.optInt("generation", -1)
+@@ -318,10 +329,11 @@
+     override fun loadTvHomeAutoCctv13() {
+         loadFullPage(YangshipinChannelParser.DEFAULT_CCTV13_URL)
+     }
+ 
+     override fun switchToChannel(channel: TvChannel) {
++        wakeRecoveryPending = false
+         currentUrl = channel.liveUrl
+         loadGeneration++
+         hasReportedPlayingForGen = false
+         val gen = loadGeneration
+         mainHandler.removeCallbacks(loadTimeoutRunnable)
+@@ -367,10 +379,28 @@
+ 
+     override fun reload() {
+         loadFullPage(currentUrl)
+     }
+ 
++    override fun reconnect() {
++        wakeRecoveryPending = true
++        val cleaned = stripWakeParam(currentUrl)
++        val bustUrl = buildBustUrl(cleaned)
++        Log.i(TAG, "reconnect after wake: $bustUrl")
++        loadFullPage(bustUrl)
++        currentUrl = cleaned
++    }
++
++    private fun stripWakeParam(url: String): String {
++        return url.replace(Regex("[?&]__wake=\\d+"), "")
++    }
++
++    private fun buildBustUrl(url: String): String {
++        val separator = if (url.contains('?')) "&" else "?"
++        return url + separator + "__wake=" + System.currentTimeMillis()
++    }
++
+     private fun loadFullPage(url: String, incrementGeneration: Boolean = true) {
+         if (incrementGeneration) loadGeneration++
+         hasReportedPlayingForGen = false
+         currentUrl = url
+         pageReady = false
+@@ -425,16 +455,19 @@
+         session.close()
+     }
+ 
+     private fun injectFullscreenAndBridgeScript() {
+         val port = activePort ?: return
+-        val fullJs = GECKO_PAGE_BRIDGE_ADAPTER_JS + "\n" +
++        var fullJs = GECKO_PAGE_BRIDGE_ADAPTER_JS + "\n" +
+             YangshipinBridgeScripts.buildCoreInjectJs(
+                 generation = loadGeneration,
+                 preferredFn = preferredQualityFn,
+                 preferredLabel = preferredQualityLabel,
+             )
++        if (wakeRecoveryPending) {
++            fullJs += "\n" + YangshipinBridgeScripts.buildWakeWatchdogJs(loadGeneration)
++        }
+         postEval(port, fullJs)
+     }
+ 
+     private fun postEval(port: WebExtension.Port, jsCode: String) {
+         try {
+
+--- a/app/src/lite/java/com/cctv/tv/player/WebViewLivePlayerController.kt
++++ b/app/src/lite/java/com/cctv/tv/player/WebViewLivePlayerController.kt
+@@ -39,10 +39,11 @@
+     private var preferredQualityFn: String = initialPreferredQualityFn
+     private var preferredQualityLabel: String = initialPreferredQualityLabel
+     private var customView: View? = null
+     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+     private var loadTimeoutPaused: Boolean = false
++    private var wakeRecoveryPending: Boolean = false
+ 
+     private val loadTimeoutRunnable = Runnable {
+         callbacks.onStateChanged(PlaybackState.ERROR, "直播加载超时，请重试或切换其他频道")
+     }
+ 
+@@ -185,10 +186,11 @@
+     override fun loadTvHomeAutoCctv13() {
+         loadFullPage(YangshipinChannelParser.DEFAULT_CCTV13_URL)
+     }
+ 
+     override fun switchToChannel(channel: TvChannel) {
++        wakeRecoveryPending = false
+         currentUrl = channel.liveUrl
+         loadGeneration++
+         hasReportedPlayingForGen = false
+         val gen = loadGeneration
+         mainHandler.removeCallbacks(loadTimeoutRunnable)
+@@ -230,10 +232,40 @@
+ 
+     override fun reload() {
+         loadFullPage(currentUrl)
+     }
+ 
++    override fun reconnect() {
++        wakeRecoveryPending = true
++        val cleaned = stripWakeParam(currentUrl)
++        val bustUrl = buildBustUrl(cleaned)
++        // 页面本身 + hls.js 拉的 m3u8/分片都要绕过缓存，否则醒来拿到的是旧清单
++        webView.settings.cacheMode = WebSettings.LOAD_NO_CACHE
++        try {
++            webView.clearCache(false)
++        } catch (t: Throwable) {
++            Log.w(TAG, "clearCache failed", t)
++        }
++        Log.i(TAG, "reconnect after wake: $bustUrl")
++        loadFullPage(bustUrl)
++        // 恢复默认缓存策略，别影响后续正常切台
++        mainHandler.postDelayed(
++            { webView.settings.cacheMode = WebSettings.LOAD_DEFAULT },
++            WAKE_CACHE_RESET_MS,
++        )
++        currentUrl = cleaned
++    }
++
++    private fun stripWakeParam(url: String): String {
++        return url.replace(Regex("[?&]__wake=\\d+"), "")
++    }
++
++    private fun buildBustUrl(url: String): String {
++        val separator = if (url.contains('?')) "&" else "?"
++        return url + separator + "__wake=" + System.currentTimeMillis()
++    }
++
+     private fun loadFullPage(url: String, incrementGeneration: Boolean = true) {
+         if (incrementGeneration) loadGeneration++
+         hasReportedPlayingForGen = false
+         currentUrl = url
+         pageReady = false
+@@ -286,16 +318,19 @@
+         webView.destroy()
+     }
+ 
+     private fun injectFullscreenAndBridgeScript() {
+         val generation = loadGeneration
+-        val js = "window.__yspBridge = window.$JS_BRIDGE_NAME;\n" +
++        var js = "window.__yspBridge = window.$JS_BRIDGE_NAME;\n" +
+             YangshipinBridgeScripts.buildCoreInjectJs(
+                 generation = generation,
+                 preferredFn = preferredQualityFn,
+                 preferredLabel = preferredQualityLabel,
+             )
++        if (wakeRecoveryPending) {
++            js += "\n" + YangshipinBridgeScripts.buildWakeWatchdogJs(generation)
++        }
+         webView.evaluateJavascript(js, null)
+     }
+ 
+     private inner class PlayerJsBridge {
+         @JavascriptInterface
+@@ -367,16 +402,27 @@
+                     "ERROR" -> {
+                         hasReportedPlayingForGen = true
+                         mainHandler.removeCallbacks(loadTimeoutRunnable)
+                         callbacks.onStateChanged(PlaybackState.ERROR, detail)
+                     }
++                    "WAKE_READY" -> {
++                        wakeRecoveryPending = false
++                        Log.i(TAG, "wake watchdog ready ($detail)")
++                        callbacks.onWakeRecovered()
++                    }
++                    "WAKE_STALLED" -> {
++                        wakeRecoveryPending = false
++                        Log.w(TAG, "wake watchdog stalled ($detail)")
++                        callbacks.onWakeStalled(detail.orEmpty())
++                    }
+                 }
+             }
+         }
+     }
+ 
+     companion object {
+         private const val JS_BRIDGE_NAME = "AndroidTvBridge"
+         private const val TAG = "WebViewLivePlayer"
++        private const val WAKE_CACHE_RESET_MS = 15_000L
+     }
+ }
+ 
+
+--- a/app/src/main/java/com/cctv/tv/MainActivity.kt
++++ b/app/src/main/java/com/cctv/tv/MainActivity.kt
+@@ -34,10 +34,12 @@
+ import com.cctv.tv.ui.ChannelNavigator
+ import com.cctv.tv.ui.QualityListAdapter
+ 
+ class MainActivity : AppCompatActivity() {
+ 
++    private enum class WakeRecoveryState { NONE, RECONNECTING, REBUILDING }
++
+     private lateinit var binding: ActivityMainBinding
+     private lateinit var playerController: LivePlayerController
+     private lateinit var channelAdapter: ChannelListAdapter
+     private lateinit var channelLayoutManager: LinearLayoutManager
+     private lateinit var qualityAdapter: QualityListAdapter
+@@ -69,10 +71,15 @@
+     private var screenOffAtElapsed: Long = 0L
+     private var pausedAtElapsed: Long = 0L
+     private var pendingWakeRefresh: Boolean = false
+     private var lastWakeRefreshAt: Long = 0L
+     private var sleepWakeReceiverRegistered: Boolean = false
++    // 唤醒恢复状态机：NONE 正常 / RECONNECTING 破缓存重连中 / REBUILDING 重建内核中
++    private var wakeRecoveryState: WakeRecoveryState = WakeRecoveryState.NONE
++    private var wakeRebuildAttempted: Boolean = false
++
++    private val wakeTimeoutRunnable = Runnable { onWakeRecoveryTimeout() }
+ 
+     // 页面真正上报的画质（用来判断"切换是否真的生效"）
+     private var confirmedQualityFn: String = ""
+     private var pendingQualityOption: QualityOption? = null
+     private var rollbackQualityOption: QualityOption? = null
+@@ -204,12 +211,16 @@
+             Log.w(TAG, "unregister sleep/wake receiver failed", t)
+         }
+     }
+ 
+     /**
+-     * 盒子按电源键进的是休眠：挂起期间 WebView 里的 `<video>` 基本已经死了，
+-     * 唤醒后靠页面自己恢复不可靠，整页 reload 重新拉流最稳。
++     * 休眠唤醒后要的是"网页端此刻的最新画面"，而不是 Surface 上那张定格帧。
++     *
++     * 三步走：
++     * 1. 先用不透明的 loading 层把旧帧彻底盖住（用户看到"正在恢复"，不是僵尸画面）；
++     * 2. reconnect()：破缓存重连 + 页面侧看门狗确认 currentTime 真在推进且贴着直播沿；
++     * 3. 看门狗报 READY 才揭遮罩；报 STALLED 或超时则销毁内核重建，最多一次。
+      */
+     private fun refreshPlaybackAfterWake() {
+         val now = SystemClock.elapsedRealtime()
+         if (now - lastWakeRefreshAt < WAKE_REFRESH_DEBOUNCE_MS) return
+         lastWakeRefreshAt = now
+@@ -219,18 +230,99 @@
+         hideErrorOverlay()
+         hideOsdBanner()
+ 
+         val channel = allChannels.getOrNull(currentChannelIndex)
+         if (channel == null) {
+-            Log.i(TAG, "refresh after wake: no channel yet, start over")
++            Log.i(TAG, "wake: no channel yet, start over")
+             startAppWithYangshipinCctv13()
+             return
+         }
+-        Log.i(TAG, "refresh after wake: ${channel.name} (${channel.pid})")
++
++        Log.i(TAG, "wake: reconnect ${channel.name} (${channel.pid})")
++        wakeRecoveryState = WakeRecoveryState.RECONNECTING
++        wakeRebuildAttempted = false
+         showLoadingOverlay(channel)
+-        playerController.reload()
+-        showNotice(getString(R.string.wake_refresh_notice))
++        playerController.reconnect()
++        armWakeTimeout(WAKE_RECONNECT_TIMEOUT_MS)
++    }
++
++    private fun armWakeTimeout(delayMs: Long) {
++        mainHandler.removeCallbacks(wakeTimeoutRunnable)
++        mainHandler.postDelayed(wakeTimeoutRunnable, delayMs)
++    }
++
++    private fun onWakeRecoveryTimeout() {
++        when (wakeRecoveryState) {
++            WakeRecoveryState.NONE -> Unit
++            WakeRecoveryState.RECONNECTING -> {
++                Log.w(TAG, "wake: reconnect timed out, rebuild kernel")
++                rebuildPlayerForWake()
++            }
++            WakeRecoveryState.REBUILDING -> {
++                Log.e(TAG, "wake: rebuild timed out, give up")
++                finishWakeRecovery(success = false)
++            }
++        }
++    }
++
++    private fun handleWakeRecovered() {
++        if (wakeRecoveryState == WakeRecoveryState.NONE) return
++        Log.i(TAG, "wake: recovered, reveal picture")
++        finishWakeRecovery(success = true)
++    }
++
++    private fun handleWakeStalled(reason: String) {
++        when (wakeRecoveryState) {
++            WakeRecoveryState.NONE -> Unit
++            WakeRecoveryState.RECONNECTING -> {
++                Log.w(TAG, "wake: stalled ($reason), rebuild kernel")
++                rebuildPlayerForWake()
++            }
++            WakeRecoveryState.REBUILDING -> {
++                Log.e(TAG, "wake: still stalled after rebuild ($reason)")
++                finishWakeRecovery(success = false)
++            }
++        }
++    }
++
++    /** 重连救不回来时，销毁旧内核原地重建 —— 彻底摆脱死掉的 renderer/解码器 */
++    private fun rebuildPlayerForWake() {
++        val channel = allChannels.getOrNull(currentChannelIndex)
++        if (channel == null || wakeRebuildAttempted) {
++            finishWakeRecovery(success = false)
++            return
++        }
++        wakeRebuildAttempted = true
++        wakeRecoveryState = WakeRecoveryState.REBUILDING
++        armWakeTimeout(WAKE_REBUILD_TIMEOUT_MS)
++
++        try {
++            playerController.destroy()
++        } catch (t: Throwable) {
++            Log.w(TAG, "wake: destroy player failed", t)
++        }
++        playerController = createPlayerController()
++        playerController.onResume()
++        showLoadingOverlay(channel)
++        playerController.switchToChannel(channel)
++    }
++
++    private fun finishWakeRecovery(success: Boolean) {
++        if (wakeRecoveryState == WakeRecoveryState.NONE) return
++        wakeRecoveryState = WakeRecoveryState.NONE
++        wakeRebuildAttempted = false
++        mainHandler.removeCallbacks(wakeTimeoutRunnable)
++        hideLoadingOverlay()
++        if (success) {
++            showNotice(getString(R.string.wake_recovered_notice))
++        } else {
++            hideOsdBanner()
++            showErrorOverlay(
++                getString(R.string.error_title),
++                getString(R.string.wake_recover_failed_detail),
++            )
++        }
+     }
+ 
+     private fun applyFullscreenImmersiveMode() {
+         WindowCompat.setDecorFitsSystemWindows(window, false)
+         val controller = WindowInsetsControllerCompat(window, binding.root)
+@@ -243,17 +335,21 @@
+         val prefs = getSharedPreferences(AppPreferences.FILE_NAME, Context.MODE_PRIVATE)
+         val savedFn = prefs.getString(AppPreferences.KEY_PREFERRED_QUALITY_FN, "").orEmpty()
+         val savedLabel = prefs.getString(AppPreferences.KEY_PREFERRED_QUALITY_LABEL, "").orEmpty()
+         activeQualityFn = savedFn
+         currentQualityLabel = savedLabel.ifBlank { getString(R.string.default_quality_label) }
+-
+-        playerController = PlatformPlayerFactory.create(
++        playerController = createPlayerController()
++    }
++
++    // 抽出来是为了唤醒兜底时能销毁旧内核、原地重建一个新的
++    private fun createPlayerController(): LivePlayerController {
++        return PlatformPlayerFactory.create(
+             context = this,
+             playerHostContainer = binding.playerHostContainer,
+             fullscreenContainer = binding.fullscreenContainer,
+-            initialPreferredQualityFn = savedFn,
+-            initialPreferredQualityLabel = savedLabel,
++            initialPreferredQualityFn = activeQualityFn,
++            initialPreferredQualityLabel = currentQualityLabel,
+             callbacks = PlayerCallbacks(
+                 onChannelsExtracted = { extracted ->
+                     handleChannelsExtracted(extracted)
+                 },
+                 onNowPlayingUpdated = { pid, programTitle ->
+@@ -272,10 +368,16 @@
+                         revertQualitySelection(
+                             getString(R.string.quality_unavailable_format, option.label),
+                         )
+                     }
+                 },
++                onWakeRecovered = {
++                    handleWakeRecovered()
++                },
++                onWakeStalled = { reason ->
++                    handleWakeStalled(reason)
++                },
+             ),
+         )
+     }
+ 
+     private fun setupChannelDrawer() {
+@@ -886,14 +988,25 @@
+                     showInitialLoadingOverlay()
+                 }
+             }
+             PlaybackState.BUFFERING -> Unit
+             PlaybackState.PLAYING -> {
++                if (wakeRecoveryState == WakeRecoveryState.REBUILDING) {
++                    // 重建后的新内核出画就是真的恢复了：旧内核已销毁，不会误报
++                    handleWakeRecovered()
++                    return
++                }
+                 val wasLoading = binding.loadingOverlay.visibility == View.VISIBLE
+                 hideErrorOverlay()
+                 hideLoadingOverlay()
+-                if (wasLoading && !isDrawerOpen && !isQualityMenuOpen && currentChannelIndex in allChannels.indices) {
++                if (
++                    wasLoading &&
++                    wakeRecoveryState == WakeRecoveryState.NONE &&
++                    !isDrawerOpen &&
++                    !isQualityMenuOpen &&
++                    currentChannelIndex in allChannels.indices
++                ) {
+                     showOsdBanner(allChannels[currentChannelIndex])
+                 }
+             }
+             PlaybackState.VIP_REQUIRED -> {
+                 hideLoadingOverlay()
+@@ -914,23 +1027,32 @@
+                     persistPreferredQuality(QualityOption(activeQualityFn, currentQualityLabel))
+                 }
+                 showNotice(getString(R.string.quality_vip_fallback))
+             }
+             PlaybackState.ERROR -> {
+-                hideLoadingOverlay()
+-                val msg = detail?.takeIf { it.isNotBlank() } ?: "请检查网络后重试，或切换其他频道"
+-                showErrorOverlay(getString(R.string.error_title), msg)
++                if (wakeRecoveryState != WakeRecoveryState.NONE) {
++                    // 恢复期间报错就别先弹错误页，直接走重建流程
++                    handleWakeStalled(detail?.takeIf { it.isNotBlank() } ?: "player-error")
++                } else {
++                    hideLoadingOverlay()
++                    val msg = detail?.takeIf { it.isNotBlank() } ?: "请检查网络后重试，或切换其他频道"
++                    showErrorOverlay(getString(R.string.error_title), msg)
++                }
+             }
+         }
+     }
+ 
+     private fun showLoadingOverlay(channel: TvChannel) {
+         binding.loadingOverlay.animate().cancel()
+         binding.loadingOverlay.alpha = 1f
+         binding.loadingOverlay.visibility = View.VISIBLE
+         binding.loadingChannelTitle.text = "${channel.formattedNumber}  ${channel.name}"
+-        binding.loadingStatusText.text = getString(R.string.loading_channel_stream, channel.name)
++        binding.loadingStatusText.text = if (wakeRecoveryState != WakeRecoveryState.NONE) {
++            getString(R.string.wake_recovering_status)
++        } else {
++            getString(R.string.loading_channel_stream, channel.name)
++        }
+         if (!channel.logoUrl.isNullOrBlank()) {
+             binding.loadingLogoContainer.visibility = View.INVISIBLE
+             binding.loadingChannelLogo.load(channel.logoUrl) {
+                 crossfade(false)
+                 listener(
+@@ -946,10 +1068,12 @@
+             binding.loadingLogoContainer.visibility = View.GONE
+         }
+     }
+ 
+     private fun hideLoadingOverlay() {
++        // 唤醒恢复期间遮罩必须留着，否则旧帧会从缝里露出来
++        if (wakeRecoveryState != WakeRecoveryState.NONE) return
+         if (binding.loadingOverlay.visibility != View.VISIBLE) return
+         binding.loadingOverlay.animate()
+             .alpha(0f)
+             .setDuration(240L)
+             .withEndAction {
+@@ -1324,10 +1448,12 @@
+     companion object {
+         const val EXTRA_LAUNCHED_FROM_BOOT = "extra_launched_from_boot"
+         private const val TAG = "MainActivity"
+         private const val CHANNEL_ZAP_DEBOUNCE_MS = 320L
+         private const val WAKE_MIN_SLEEP_MS = 2000L
++        private const val WAKE_RECONNECT_TIMEOUT_MS = 12_000L
++        private const val WAKE_REBUILD_TIMEOUT_MS = 20_000L
+         private const val WAKE_REFRESH_DEBOUNCE_MS = 4000L
+         private const val BACKGROUND_REFRESH_MS = 20000L
+         private const val MENU_SETTING_BOOT_AUTO_START = 0
+         private const val MENU_SETTING_WAKE_REFRESH = 1
+         private const val QUALITY_CONFIRM_TIMEOUT_MS = 6000L
+
+--- a/app/src/main/java/com/cctv/tv/player/LivePlayerController.kt
++++ b/app/src/main/java/com/cctv/tv/player/LivePlayerController.kt
+@@ -21,17 +21,28 @@
+         activeLabel: String,
+         options: List<QualityOption>,
+     ) -> Unit,
+     val onStateChanged: (state: PlaybackState, detail: String?) -> Unit,
+     val onQualityApplyFailed: (option: QualityOption, reason: String) -> Unit = { _, _ -> },
++    /** 唤醒恢复成功：页面确认画面在推进且贴着直播沿 */
++    val onWakeRecovered: () -> Unit = {},
++    /** 唤醒恢复失败：画面卡死 / 长时间无画面，交由上层决定是否重建内核 */
++    val onWakeStalled: (reason: String) -> Unit = { _ -> },
+ )
+ 
+ interface LivePlayerController {
+     fun loadTvHomeAutoCctv13()
+     fun switchToChannel(channel: TvChannel)
+     fun selectQuality(option: QualityOption)
+     fun reload()
++
++    /**
++     * 休眠唤醒后强制重连：绕开 HTTP 缓存重新请求当前页面，
++     * 并在新文档里注入"画面看门狗"，用 WAKE_READY / WAKE_STALLED 回报结果。
++     */
++    fun reconnect()
++
+     fun onResume()
+     fun onPause()
+     fun destroy()
+ }
+ 
+
+--- a/app/src/main/java/com/cctv/tv/player/YangshipinBridgeScripts.kt
++++ b/app/src/main/java/com/cctv/tv/player/YangshipinBridgeScripts.kt
+@@ -15,10 +15,12 @@
+  */
+ object YangshipinBridgeScripts {
+ 
+     const val INITIAL_LOAD_TIMEOUT_MS = 45_000L
+     const val LOAD_TIMEOUT_MS = 28_000L
++    /** 唤醒后页面侧看门狗的最长观察窗口 */
++    const val WAKE_WATCHDOG_TIMEOUT_MS = 20_000L
+ 
+     fun buildCoreInjectJs(
+         generation: Int,
+         preferredFn: String,
+         preferredLabel: String,
+@@ -551,10 +553,132 @@
+                 }
+             })();
+         """.trimIndent()
+     }
+ 
++    /**
++     * 唤醒后的页面侧看门狗（挂在新文档里跑，不重载 DOM）。
++     *
++     * 目的：区分"真的在播最新画面"和"Surface 上那张僵尸帧"。
++     * - 只认 <video> 的 currentTime 真的在推进，且距直播沿 <= 6s，才回报 WAKE_READY；
++     * - 落后直播沿太多时自动 seek 到直播沿附近追一次；
++     * - 8s 不动 / 20s 都没达到条件，回报 WAKE_STALLED，由 Kotlin 侧升级为重建内核。
++     */
++    fun buildWakeWatchdogJs(generation: Int): String = """
++        (function() {
++            var gen = $generation;
++            if (window.__yspWakeGen === gen) return;
++            window.__yspWakeGen = gen;
++
++            var startedAt = Date.now();
++            var lastTime = -1;
++            var lastAdvanceAt = Date.now();
++            var seekedOnce = false;
++            var playedOnce = false;
++            var finished = false;
++
++            function getBridge() {
++                return window.__yspBridge || window.AndroidTvBridge || null;
++            }
++
++            function notify(state, detail) {
++                try {
++                    var b = getBridge();
++                    if (b && b.onPlayerState) {
++                        b.onPlayerState(window.__yspGen || gen, state, String(detail || ''));
++                    }
++                } catch (e) {}
++            }
++
++            function pickVideo() {
++                var list = document.getElementsByTagName('video');
++                var best = null;
++                for (var i = 0; i < list.length; i++) {
++                    var v = list[i];
++                    if (!v) continue;
++                    if (v.readyState >= 2 && (!best || v.currentTime > best.currentTime)) best = v;
++                }
++                if (best) return best;
++                return list.length ? list[0] : null;
++            }
++
++            function liveEdge(v) {
++                try {
++                    if (v.seekable && v.seekable.length) {
++                        return v.seekable.end(v.seekable.length - 1);
++                    }
++                } catch (e) {}
++                return -1;
++            }
++
++            function fmtLag(lag) {
++                return lag < 0 ? 'na' : lag.toFixed(1);
++            }
++
++            function tick() {
++                if (finished) return;
++                var now = Date.now();
++                var v = pickVideo();
++                if (!v) {
++                    if (now - startedAt > 20000) {
++                        finished = true;
++                        notify('WAKE_STALLED', 'no-video');
++                        return;
++                    }
++                    setTimeout(tick, 500);
++                    return;
++                }
++
++                if (!playedOnce && v.paused) {
++                    playedOnce = true;
++                    try {
++                        var p = v.play();
++                        if (p && p.catch) p.catch(function() {});
++                    } catch (e) {}
++                }
++
++                var t = Number(v.currentTime || 0);
++                if (t > lastTime + 0.05) {
++                    lastTime = t;
++                    lastAdvanceAt = now;
++                }
++
++                var edge = liveEdge(v);
++                var lag = edge >= 0 ? edge - t : -1;
++
++                if (!seekedOnce && lag > 6) {
++                    seekedOnce = true;
++                    try { v.currentTime = edge - 1; } catch (e) {}
++                    lastAdvanceAt = now;
++                    setTimeout(tick, 800);
++                    return;
++                }
++
++                var advancing = (now - lastAdvanceAt) < 2000;
++                var nearEdge = (lag < 0) || (lag <= 6);
++                if (advancing && nearEdge && v.readyState >= 2) {
++                    finished = true;
++                    notify('WAKE_READY', 'lag=' + fmtLag(lag));
++                    return;
++                }
++                if ((now - lastAdvanceAt) > 8000) {
++                    finished = true;
++                    notify('WAKE_STALLED', 'frozen lag=' + fmtLag(lag) + ' rs=' + v.readyState);
++                    return;
++                }
++                if ((now - startedAt) > 20000) {
++                    finished = true;
++                    notify('WAKE_STALLED', 'timeout lag=' + fmtLag(lag) + ' rs=' + v.readyState);
++                    return;
++                }
++                setTimeout(tick, 700);
++            }
++
++            setTimeout(tick, 400);
++        })();
++    """.trimIndent()
++
+     fun buildSwitchChannelJs(
+         generation: Int,
+         channel: TvChannel,
+         notifyViaBridge: Boolean = false,
+     ): String {
+
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -19,10 +19,13 @@
+     <string name="menu_toggle_off">关</string>
+     <string name="menu_wake_refresh_title">唤醒后自动刷新</string>
+     <string name="wake_refresh_enabled_notice">已开启：休眠唤醒后自动重新连接直播</string>
+     <string name="wake_refresh_disabled_notice">已关闭休眠唤醒自动刷新</string>
+     <string name="wake_refresh_notice">已从休眠唤醒，正在重新连接直播…</string>
++    <string name="wake_recovering_status">正在恢复直播画面…</string>
++    <string name="wake_recovered_notice">直播画面已恢复</string>
++    <string name="wake_recover_failed_detail">唤醒后无法重新连接直播，请按「重新加载」或切换频道</string>
+     <string name="quality_active_badge">当前</string>
+     <string name="quality_loading_notice">正在获取可用画质，请稍候…</string>
+     <string name="quality_switched_format">已切换画质：%1$s</string>
+     <string name="quality_unavailable_format">「%1$s」当前不可用，已切回原画质</string>
+     <string name="quality_vip_fallback">该画质需要会员，已切回 高清 540P</string>

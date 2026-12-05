@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.CctvTv" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/tv_black</item>
+        <item name="android:colorBackground">@color/tv_black</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="colorPrimary">@color/tv_accent_red</item>
+        <item name="colorPrimaryDark">@color/tv_black</item>
+        <item name="colorAccent">@color/tv_accent_red</item>
+    </style>
+</resources>

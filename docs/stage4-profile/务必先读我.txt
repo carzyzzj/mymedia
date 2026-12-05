@@ -1,0 +1,39 @@
+# 阶段四：profile 参数化（尚未合并进现有工程）
+
+**当前 `01-源码/` 里没有这部分。** 要合并按 `README.md`（合并版）第 6 节做。
+
+## 目录说明
+
+| 文件 | 用途 |
+|---|---|
+| `patched-profile-src/.../BridgeProfile.kt` | 新增，可**直接拷**进工程 |
+| `patched-profile-src/.../BridgeProfileStore.kt` | 新增，可**直接拷**进工程 |
+| `patched-profile-src/.../assets/profile.json` | 新增，可**直接拷**进工程 |
+| `patched-profile-src/.../YangshipinBridgeScripts.kt` | ⚠️ **参考用，不要覆盖** |
+| `patched-profile-src/.../MainActivity.kt` | ⚠️ **参考用，不要覆盖** |
+| `CCTV-TV-profile-接入.patch` | 对应干净 main（acfe271），与现有工程冲突 |
+| `阶段四说明.md` | 原始说明 |
+
+## 为什么后两个文件不能直接覆盖
+
+这两个是**基于干净 main** 的版本，不含阶段一~三的改动：
+
+- `MainActivity.kt` 这里是 36 KB，现有工程里是 57 KB（含菜单设置、唤醒重连、画质确认制）。覆盖会把那三项全冲掉。
+- `YangshipinBridgeScripts.kt` 这里是 33 KB，现有工程里是 43 KB（含唤醒看门狗、画质重试、自检上报）。覆盖会丢这些。
+
+## 正确做法
+
+1. 拷 3 个新文件（两个 .kt + profile.json）
+2. `MainActivity.kt` 手工加两行：
+   - `onCreate` **最前面**：`BridgeProfileStore.init(applicationContext)` —— 必须在任何注入之前
+   - 末尾：`if (BridgeProfileStore.isRemoteEnabled()) Thread { BridgeProfileStore.refreshFromRemote(applicationContext) }.apply { isDaemon = true }.start()`
+3. `YangshipinBridgeScripts.kt` 逐处替换取值：把硬编码的 `tabA`/`channelName`/`qualityList` 等换成 `P.*`；`__yspFindTvVm` 整体换成 BFS 版（见 `阶段四说明.md` 第 2 节）
+4. 编译 `assembleLiteDebug` + 单测 + 装机验画质与切台
+
+## 合并后必查
+
+profile 改造动的是取值路径，**改错不报错，只会静默退化**（字段取不到 → 空频道列表）。装完先看：
+
+- 频道列表是否 64 个（40 CCTV + 24 卫视）
+- 切台是否正常、画质菜单是否有三档
+- `adb logcat -s WebViewLivePlayer` 看自检行 `vm=1,tabA=..,controlBar=..`
