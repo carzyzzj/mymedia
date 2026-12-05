@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-05T05:06:11.704Z",
+  "generatedAt": "2026-12-05T11:06:28.650Z",
   "url": "https://www.yangshipin.cn/tv/home?pid=600001811",
   "site": "yangshipin",
   "health": {
@@ -205,7 +205,7 @@
     "epgCountBucket": "non-empty"
   },
   "carried": {
-    "count": 7,
+    "count": 8,
     "keys": [
       "player.quality.listKey",
       "player.quality.fields",
@@ -213,7 +213,8 @@
       "stream.source",
       "stream.host",
       "stream.paramNames",
-      "confidence.needsReview"
+      "confidence.needsReview",
+      "carried"
     ]
   }
 }
