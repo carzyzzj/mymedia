@@ -141,6 +141,7 @@ class MainActivity : AppCompatActivity() {
                             BridgeProfileStore.current().generatedAt.take(10),
                         ),
                     )
+                    if (allChannels.isNotEmpty()) startAppWithYangshipinCctv13()
                 }
             }
         }.apply { isDaemon = true }.start()
