@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-04T19:53:17.043Z",
+  "generatedAt": "2026-12-05T04:58:46.252Z",
   "url": "https://www.yangshipin.cn/tv/home?pid=600001811",
   "site": "yangshipin",
   "health": {
@@ -115,47 +115,24 @@
     "quality": {
       "available": true,
       "path": "player.myPoster.$refs.controlBar",
-      "listKey": "qualityList",
-      "fields": {
-        "fn": "fn",
-        "cname": "cname",
-        "name": "name"
-      },
+      "listKey": null,
+      "fields": null,
       "activeKey": "activeFn",
       "setter": {
         "method": "setQuality",
         "confidence": 1,
         "reason": "原名精确匹配"
       },
-      "options": [
-        {
-          "fn": "fhd",
-          "label": "1080P"
-        },
-        {
-          "fn": "shd",
-          "label": "720P"
-        },
-        {
-          "fn": "hd",
-          "label": "540P"
-        }
-      ]
+      "options": []
     }
   },
   "stream": {
-    "directM3u8": true,
-    "source": "qualityList[].url",
-    "host": "hlslive-tx-cdn.ysp.cctv.cn",
-    "signed": true,
-    "paramNames": [
-      "from",
-      "svrtime",
-      "pid",
-      "cdn",
-      "revoi"
-    ],
-    "note": "可直接取流：先读 qualityList 拿 url，再交给本地播放器；url 带时效签名，不可缓存复用"
+    "directM3u8": false,
+    "source": null,
+    "host": null,
+    "signed": false,
+    "paramNames": [],
+    "note": "未能从 qualityList 直接取流，只能沿用网页播放器"
   },
   "epg": {
     "available": true,
@@ -174,9 +151,7 @@
   },
   "confidence": {
     "overall": 0.98,
-    "needsReview": [
-      "取流地址带时效签名，需每次从页面现取，不能落盘缓存"
-    ]
+    "needsReview": []
   },
   "fingerprint": {
     "componentName": "TVA",
@@ -199,9 +174,9 @@
       "vip"
     ],
     "videoIdPrefix": "myvideo",
-    "qualityOptionCount": 3,
+    "qualityOptionCount": 0,
     "qualitySetter": "setQuality",
-    "streamDirectM3u8": true,
+    "streamDirectM3u8": false,
     "epgCountBucket": "non-empty"
   }
 }
