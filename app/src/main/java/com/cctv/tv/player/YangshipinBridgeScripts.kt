@@ -321,6 +321,11 @@ object YangshipinBridgeScripts {
                             if (full === wantUpper) return list[b];
                         }
                     }
+                    // 默认档位：720P（2GB 盒子上 1080P 会反复缓冲，540P 又偏糊）
+                    for (var m = 0; m < list.length; m++) {
+                        var combined720 = (String(list[m].cname || '') + ' ' + String(list[m][QA.name] || '')).toUpperCase();
+                        if (combined720.indexOf('720') >= 0) return list[m];
+                    }
                     for (var i = 0; i < list.length; i++) {
                         var cn = String(list[i].cname || '').trim();
                         var nm = String(list[i][QA.name] || '').trim().toUpperCase();

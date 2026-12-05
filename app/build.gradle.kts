@@ -16,8 +16,8 @@ android {
         applicationId = "com.cctv.tv"
         minSdk = 21
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.2.1"
+        versionCode = 5
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -26,11 +26,17 @@ android {
     productFlavors {
         create("lite") {
             dimension = "engine"
+            // 目标盒子（Amlogic S905L3AB）只有 32 位用户态，只打包 armeabi-v7a
+            ndk { abiFilters += "armeabi-v7a" }
         }
         create("compat") {
             dimension = "engine"
         }
     }
+
+    // compat 变体默认关闭：GeckoView 只有 arm64，32 位盒子上装不了。
+    // 需要时用 -PwithCompat=true 打开。
+    val withCompat = (project.findProperty("withCompat") as? String)?.toBoolean() ?: false
 
     signingConfigs {
         create("release") {
@@ -71,6 +77,15 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+
+    androidComponents {
+        beforeVariants(selector().all()) { variant ->
+            val isCompat = variant.productFlavors.any { it.second == "compat" }
+            if (isCompat && !withCompat) {
+                variant.enable = false
+            }
+        }
     }
 }
 

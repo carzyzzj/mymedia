@@ -53,9 +53,10 @@ if ($NeedsSigning) { "签名:   $env:KEY_ALIAS @ $env:KEYSTORE_PATH" }
 $tasks = @()
 switch ($Target) {
     "debug"   { $tasks = @(":app:testLiteDebugUnitTest", ":app:assembleLiteDebug") }
-    "release" { $tasks = @(":app:testLiteDebugUnitTest", ":app:assembleLiteRelease", ":app:assembleCompatRelease", "-PcompatAbi=arm64-v8a") }
-    "compat"  { $tasks = @(":app:assembleCompatDebug", "-PcompatAbi=arm64-v8a") }
-    "all"     { $tasks = @(":app:testLiteDebugUnitTest", ":app:assembleLiteDebug", ":app:assembleLiteRelease", ":app:assembleCompatDebug", ":app:assembleCompatRelease", "-PcompatAbi=arm64-v8a") }
+    # compat 变体默认关闭（GeckoView 只有 arm64），需要时加 -PwithCompat=true
+    "release" { $tasks = @(":app:testLiteDebugUnitTest", ":app:assembleLiteRelease") }
+    "compat"  { $tasks = @(":app:assembleCompatDebug", "-PwithCompat=true", "-PcompatAbi=arm64-v8a") }
+    "all"     { $tasks = @(":app:testLiteDebugUnitTest", ":app:assembleLiteDebug", ":app:assembleLiteRelease", ":app:assembleCompatDebug", "-PwithCompat=true", "-PcompatAbi=arm64-v8a") }
 }
 
 $sw = [Diagnostics.Stopwatch]::StartNew()

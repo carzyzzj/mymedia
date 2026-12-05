@@ -9,7 +9,7 @@
     <string name="tab_cctv">CCTV</string>
     <string name="tab_weishi">卫视</string>
     <string name="live_badge">LIVE</string>
-    <string name="default_quality_label">高清 540P</string>
+    <string name="default_quality_label">超清 720P</string>
     <string name="playing_badge">播放中</string>
     <string name="quality_menu_title">画质选择</string>
     <string name="menu_boot_auto_start_title">开机自动播放</string>
