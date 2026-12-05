@@ -81,13 +81,38 @@ jobs:
           mkdir -p probe-profile
           cp out/profile.json probe-profile/profile.json
           cd "$GITHUB_WORKSPACE"
+          mkdir -p app/src/main/assets
+          cp tools/ysp-probe/probe-profile/profile.json app/src/main/assets/profile.json
           if ! git diff --quiet tools/ysp-probe/probe-profile/profile.json; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add tools/ysp-probe/probe-profile/profile.json
+            git add tools/ysp-probe/probe-profile/profile.json app/src/main/assets/profile.json
             git commit -m "chore: update profile"
             git push
           fi
+
+      - name: publish profile to gist
+        if: ${{ steps.probe.outputs.exit_code == '0' }}
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: ${{ secrets.GIST_ID || '913ccdde3a4de09c7743e08fc9b6c265' }}
+        run: |
+          if [ -z "$GIST_TOKEN" ] || [ -z "$GIST_ID" ]; then
+            echo "gist secrets not configured, skip"
+            exit 0
+          fi
+          node -e '
+            const fs = require("fs");
+            const body = JSON.stringify({ files: { "profile.json": { content: fs.readFileSync("tools/ysp-probe/probe-profile/profile.json", "utf8") } } });
+            fs.writeFileSync("/tmp/gist.json", body);
+          '
+          CODE=$(curl -s -o /tmp/gist-res.json -w "%{http_code}" -X PATCH \
+            -H "Authorization: token $GIST_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            --data @/tmp/gist.json \
+            "https://api.github.com/gists/$GIST_ID")
+          echo "gist update: $CODE"
+          [ "$CODE" = "200" ] || cat /tmp/gist-res.json
 
       - name: commit new baseline
         if: ${{ inputs.update_baseline }}

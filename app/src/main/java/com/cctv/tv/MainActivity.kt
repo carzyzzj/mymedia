@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import coil.load
 import com.cctv.tv.data.AppPreferences
+import com.cctv.tv.data.BridgeProfileStore
 import com.cctv.tv.data.YangshipinChannelParser
 import com.cctv.tv.databinding.ActivityMainBinding
 import com.cctv.tv.model.ChannelCategory
@@ -63,7 +64,7 @@ class MainActivity : AppCompatActivity() {
     private var qualityMenuSettingIndex: Int = -1
 
     private val menuSettingRows: List<View> by lazy {
-        listOf<View>(binding.bootAutoStartRow, binding.wakeRefreshRow)
+        listOf<View>(binding.bootAutoStartRow, binding.wakeRefreshRow, binding.configUpdateRow)
     }
 
     private var isActivityResumed: Boolean = false
@@ -107,6 +108,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        BridgeProfileStore.init(applicationContext)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -121,6 +123,27 @@ class MainActivity : AppCompatActivity() {
         setupControls()
         registerSleepWakeReceiver()
         startAppWithYangshipinCctv13()
+        refreshBridgeProfileIfEnabled()
+    }
+
+    private fun refreshBridgeProfileIfEnabled() {
+        if (!AppPreferences.isConfigAutoUpdateEnabled(this)) return
+        if (!BridgeProfileStore.isRemoteEnabled()) return
+        Thread {
+            val result = BridgeProfileStore.refreshFromRemote(applicationContext)
+            if (result == BridgeProfileStore.RefreshResult.UPDATED) {
+                AppPreferences.setConfigUpdatedAt(applicationContext, System.currentTimeMillis())
+                runOnUiThread {
+                    bindMenuSettingRows()
+                    showNotice(
+                        getString(
+                            R.string.config_update_applied_notice,
+                            BridgeProfileStore.current().generatedAt.take(10),
+                        ),
+                    )
+                }
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     private val sleepWakeReceiver = object : BroadcastReceiver() {
@@ -448,6 +471,11 @@ class MainActivity : AppCompatActivity() {
             valueView = binding.wakeRefreshValue,
             enabled = AppPreferences.isRefreshOnWakeEnabled(this),
         )
+        bindMenuSettingRow(
+            rowView = binding.configUpdateRow,
+            valueView = binding.configUpdateValue,
+            enabled = AppPreferences.isConfigAutoUpdateEnabled(this),
+        )
     }
 
     private fun bindMenuSettingRow(rowView: View, valueView: TextView, enabled: Boolean) {
@@ -467,7 +495,40 @@ class MainActivity : AppCompatActivity() {
         when (index) {
             MENU_SETTING_BOOT_AUTO_START -> toggleBootAutoStart()
             MENU_SETTING_WAKE_REFRESH -> toggleRefreshOnWake()
+            MENU_SETTING_CONFIG_UPDATE -> toggleConfigAutoUpdate()
         }
+    }
+
+    private fun toggleConfigAutoUpdate() {
+        val enabled = !AppPreferences.isConfigAutoUpdateEnabled(this)
+        AppPreferences.setConfigAutoUpdateEnabled(this, enabled)
+        bindMenuSettingRows()
+        if (!enabled) {
+            showNotice(getString(R.string.config_update_disabled_notice))
+            return
+        }
+        showNotice(getString(R.string.config_update_enabled_notice))
+        Thread {
+            val result = BridgeProfileStore.refreshFromRemote(applicationContext)
+            runOnUiThread {
+                bindMenuSettingRows()
+                when (result) {
+                    BridgeProfileStore.RefreshResult.UPDATED -> {
+                        AppPreferences.setConfigUpdatedAt(applicationContext, System.currentTimeMillis())
+                        showNotice(
+                            getString(
+                                R.string.config_update_applied_notice,
+                                BridgeProfileStore.current().generatedAt.take(10),
+                            ),
+                        )
+                    }
+                    BridgeProfileStore.RefreshResult.UNCHANGED ->
+                        showNotice(getString(R.string.config_update_uptodate_notice))
+                    else ->
+                        showNotice(getString(R.string.config_update_failed_notice))
+                }
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     private fun toggleBootAutoStart() {
@@ -1439,6 +1500,7 @@ class MainActivity : AppCompatActivity() {
         private const val BACKGROUND_REFRESH_MS = 20000L
         private const val MENU_SETTING_BOOT_AUTO_START = 0
         private const val MENU_SETTING_WAKE_REFRESH = 1
+    private const val MENU_SETTING_CONFIG_UPDATE = 2
         private const val QUALITY_CONFIRM_TIMEOUT_MS = 6000L
         private const val OSD_AUTO_HIDE_MS = 4500L
         private const val NUMBER_ZAP_TIMEOUT_MS = 1100L

@@ -1,5 +1,6 @@
 package com.cctv.tv.player
 
+import com.cctv.tv.data.BridgeProfileStore
 import com.cctv.tv.model.ChannelCategory
 import com.cctv.tv.model.QualityOption
 import com.cctv.tv.model.TvChannel
@@ -19,7 +20,11 @@ object YangshipinBridgeScripts {
     ): String {
         val prefFnJson = JSONObject.quote(preferredFn)
         val prefLabelJson = JSONObject.quote(preferredLabel)
+        val profileJs = BridgeProfileStore.currentJsLiteral()
         return """            (function() {
+                var P = window.__yspProfile || $profileJs;
+                window.__yspProfile = P;
+                var GA = P.g[0], GB = P.g[1], FA = P.f, QA = P.q, EA = P.epg;
                 window.__yspGen = $generation;
                 if (typeof window.__yspSwitchAt === 'undefined') window.__yspSwitchAt = 0;
                 if (typeof window.__yspPrevSrc === 'undefined') window.__yspPrevSrc = '';
@@ -87,17 +92,31 @@ object YangshipinBridgeScripts {
                 }
 
                 window.__yspFindTvVm = function() {
-                    var roots = [document.querySelector('.tv'), document.querySelector('.tv-main-con-r')];
-                    for (var r = 0; r < roots.length; r++) {
-                        var node = roots[r];
-                        while (node) {
-                            var vm = node.__vue__;
-                            if (vm && Array.isArray(vm.tabA) && Array.isArray(vm.tabB)) {
-                                return vm;
+                    var cached = window.__yspTvVmCache;
+                    if (cached && cached[GA] && cached[GA].length) return cached;
+                    var roots = [], all = document.querySelectorAll('*'), i;
+                    for (i = 0; i < all.length; i++) {
+                        var v = all[i].__vue__;
+                        if (!v) continue;
+                        var root = v;
+                        for (var hop = 0; hop < 50 && root.${'$'}root && root.${'$'}root !== root; hop++) root = root.${'$'}root;
+                        if (roots.indexOf(root) < 0) roots.push(root);
+                    }
+                    for (i = 0; i < roots.length; i++) {
+                        var queue = [roots[i]], seen = [];
+                        while (queue.length) {
+                            var cur = queue.shift();
+                            if (!cur || seen.indexOf(cur) >= 0) continue;
+                            seen.push(cur);
+                            if (Array.isArray(cur[GA]) || Array.isArray(cur[GB])) {
+                                window.__yspTvVmCache = cur;
+                                return cur;
                             }
-                            node = node.parentElement;
+                            var kids = cur.${'$'}children || [];
+                            for (var c = 0; c < kids.length; c++) queue.push(kids[c]);
                         }
                     }
+                    window.__yspTvVmCache = null;
                     return null;
                 };
 
@@ -122,20 +141,20 @@ object YangshipinBridgeScripts {
                         var cctv = [];
                         var weishi = [];
 
-                        if (vm && ((vm.tabA && vm.tabA.length) || (vm.tabB && vm.tabB.length))) {
+                        if (vm && ((vm[GA] && vm[GA].length) || (vm[GB] && vm[GB].length))) {
                             var mapVmItem = function(item, idx) {
                                 return {
-                                    pid: String(item.pid || ''),
-                                    name: String(item.channelName || ''),
-                                    logo: String(item.tvLogo || ''),
-                                    streamId: String(item.streamId || ''),
-                                    isVip: !!item.isVip,
-                                    isLimitedFree: !!item.isLimitedFree,
+                                    pid: String(item[FA.pid] || ''),
+                                    name: String(item[FA.name] || ''),
+                                    logo: String(item[FA.logo] || ''),
+                                    streamId: String(item[FA.streamId] || ''),
+                                    isVip: !!item[FA.vip],
+                                    isLimitedFree: !!item[FA.free],
                                     domIndex: idx
                                 };
                             };
-                            cctv = (vm.tabA || []).map(mapVmItem);
-                            weishi = (vm.tabB || []).map(mapVmItem);
+                            cctv = (vm[GA] || []).map(mapVmItem);
+                            weishi = (vm[GB] || []).map(mapVmItem);
                         } else {
                             var parseDomList = function(sel) {
                                 var nodes = document.querySelectorAll(sel);
@@ -168,9 +187,9 @@ object YangshipinBridgeScripts {
                             var parts = [];
                             for (var s = 0; s < list.length; s++) {
                                 parts.push(
-                                    (list[s].pid || '') + '/' + (list[s].name || '')
-                                    + '/' + (list[s].isVip ? 1 : 0)
-                                    + (list[s].isLimitedFree ? 1 : 0)
+                                    (list[s][FA.pid] || '') + '/' + (list[s][FA.name] || '')
+                                    + '/' + (list[s][FA.vip] ? 1 : 0)
+                                    + (list[s][FA.free] ? 1 : 0)
                                 );
                             }
                             return parts.join(',');
@@ -187,17 +206,17 @@ object YangshipinBridgeScripts {
                         var bridge = getBridge();
                         if (!bridge || !bridge.onNowPlaying) return;
                         var vm = window.__yspFindTvVm();
-                        if (!vm || !vm.tvIndex) return;
-                        var pid = String(vm.tvIndex.pid || '');
+                        if (!vm || !vm[EA.index]) return;
+                        var pid = String(vm[EA.index][FA.pid] || '');
                         if (!pid) return;
-                        var title = String(vm.nowPlayItem || '').trim();
+                        var title = String(vm[EA.now] || '').trim();
                         var startTime = '';
-                        if (Array.isArray(vm.jiemudanInfo)) {
-                            for (var i = 0; i < vm.jiemudanInfo.length; i++) {
-                                if (String(vm.jiemudanInfo[i].sta) === '2') {
-                                    startTime = String(vm.jiemudanInfo[i].startTime || '').trim();
-                                    if (!title && vm.jiemudanInfo[i].name) {
-                                        title = String(vm.jiemudanInfo[i].name).trim();
+                        if (Array.isArray(vm[EA.path])) {
+                            for (var i = 0; i < vm[EA.path].length; i++) {
+                                if (String(vm[EA.path][i][EA.status]) === '2') {
+                                    startTime = String(vm[EA.path][i][EA.start] || '').trim();
+                                    if (!title && vm[EA.path][i][EA.title]) {
+                                        title = String(vm[EA.path][i][EA.title]).trim();
                                     }
                                     break;
                                 }
@@ -207,7 +226,7 @@ object YangshipinBridgeScripts {
                             var domTitle = document.querySelector('.tv-zhan-title');
                             if (domTitle) title = (domTitle.textContent || '').trim();
                         }
-                        if (!title || title === String(vm.tvIndex.channelName || '').trim()) return;
+                        if (!title || title === String(vm[EA.index][FA.name] || '').trim()) return;
                         var formatted = startTime ? (startTime + '  ' + title) : title;
                         var key = pid + '|' + formatted;
                         if (window.__yspLastEpgKey === key) return;
@@ -292,27 +311,27 @@ object YangshipinBridgeScripts {
                     if (!Array.isArray(list) || list.length === 0) return null;
                     if (window.__yspPreferredFn) {
                         for (var a = 0; a < list.length; a++) {
-                            if (String(list[a].fn) === window.__yspPreferredFn) return list[a];
+                            if (String(list[a][QA.fn]) === window.__yspPreferredFn) return list[a];
                         }
                     }
                     if (window.__yspPreferredLabel) {
                         var wantUpper = String(window.__yspPreferredLabel).trim().toUpperCase();
                         for (var b = 0; b < list.length; b++) {
-                            var full = (String(list[b].cname || '') + ' ' + String(list[b].name || '')).trim().toUpperCase();
+                            var full = (String(list[b][QA.cname] || '') + ' ' + String(list[b][QA.name] || '')).trim().toUpperCase();
                             if (full === wantUpper) return list[b];
                         }
                     }
                     for (var i = 0; i < list.length; i++) {
                         var cn = String(list[i].cname || '').trim();
-                        var nm = String(list[i].name || '').trim().toUpperCase();
+                        var nm = String(list[i][QA.name] || '').trim().toUpperCase();
                         if (cn.indexOf('高清') >= 0 && nm.indexOf('540') >= 0) return list[i];
                     }
                     for (var j = 0; j < list.length; j++) {
-                        var combined = (String(list[j].cname || '') + ' ' + String(list[j].name || '')).toUpperCase();
+                        var combined = (String(list[j][QA.cname] || '') + ' ' + String(list[j][QA.name] || '')).toUpperCase();
                         if (combined.indexOf('540') >= 0) return list[j];
                     }
                     for (var k = 0; k < list.length; k++) {
-                        var combined3 = (String(list[k].cname || '') + ' ' + String(list[k].name || '')).toUpperCase();
+                        var combined3 = (String(list[k][QA.cname] || '') + ' ' + String(list[k][QA.name] || '')).toUpperCase();
                         if (combined3.indexOf('标清') >= 0 || combined3.indexOf('480') >= 0) return list[k];
                     }
                     for (var n = 0; n < list.length; n++) {
@@ -324,7 +343,7 @@ object YangshipinBridgeScripts {
                 function enforcePreferredQuality() {
                     try {
                         var vm = window.__yspFindTvVm ? window.__yspFindTvVm() : null;
-                        var player = vm && vm.${'$'}refs ? vm.${'$'}refs.player : null;
+                        var player = vm && vm.${'$'}refs ? vm.${'$'}refs[P.q.player] : null;
                         if (!player) return false;
 
                         if (!player.__yspQualityPatched && typeof player.getLiveUrlsByVid === 'function') {
@@ -341,22 +360,23 @@ object YangshipinBridgeScripts {
                             };
                         }
 
-                        var controlBar = player.myPoster && player.myPoster.${'$'}refs
-                            ? player.myPoster.${'$'}refs.controlBar
+                        var controlBar = player[QA.poster] && player[QA.poster].${'$'}refs
+                            ? player[QA.poster].${'$'}refs[QA.bar]
                             : null;
-                        var qList = (controlBar && Array.isArray(controlBar.qualityList) && controlBar.qualityList.length > 0)
-                            ? controlBar.qualityList
+                        var qList = (controlBar && Array.isArray(controlBar[QA.list]) && controlBar[QA.list].length > 0)
+                            ? controlBar[QA.list]
                             : (player.videoInfo && Array.isArray(player.videoInfo.definition) ? player.videoInfo.definition : null);
                         if (!qList || qList.length === 0) return false;
 
-                        var activeFn = String((controlBar && controlBar.qualityNum) || player.currDef || '');
+                        var qActiveKey = (controlBar && typeof controlBar[QA.active] !== 'undefined') ? QA.active : 'qualityNum';
+                        var activeFn = String((controlBar && controlBar[qActiveKey]) || player.currDef || '');
                         var target = findTargetQualityItem(qList);
-                        if (target && target.fn) {
-                            var targetFn = String(target.fn);
+                        if (target && target[QA.fn]) {
+                            var targetFn = String(target[QA.fn]);
                             if (!window.__yspPreferredFn) {
                                 window.__yspPreferredFn = targetFn;
                             }
-                            var curPid = String((vm.tvIndex && vm.tvIndex.pid) || '');
+                            var curPid = String((vm[EA.index] && vm[EA.index][FA.pid]) || '');
                             var switchKey = curPid + ':' + targetFn;
 
                             if (activeFn === targetFn) {
@@ -378,8 +398,8 @@ object YangshipinBridgeScripts {
                                     window.__yspPendingQualityFn = targetFn;
                                     window.__yspPendingQualityAt = Date.now();
                                     var qualityIssued = false;
-                                    if (controlBar && typeof controlBar.setQuality === 'function') {
-                                        controlBar.setQuality(target);
+                                    if (controlBar && typeof controlBar[QA.setter] === 'function') {
+                                        controlBar[QA.setter](target);
                                         qualityIssued = true;
                                     } else if (typeof player.onChangeQuality === 'function') {
                                         player.onChangeQuality(target);
@@ -402,15 +422,15 @@ object YangshipinBridgeScripts {
                         var serialized = [];
                         var activeLabel = '';
                         for (var m = 0; m < qList.length; m++) {
-                            var fnStr = String(qList[m].fn || '').trim();
-                            var lbl = (String(qList[m].cname || '') + ' ' + String(qList[m].name || '')).trim();
+                            var fnStr = String(qList[m][QA.fn] || '').trim();
+                            var lbl = (String(qList[m][QA.cname] || '') + ' ' + String(qList[m][QA.name] || '')).trim();
                             if (!fnStr || !lbl) continue;
                             serialized.push({ fn: fnStr, label: lbl });
                             if (fnStr === activeFn) activeLabel = lbl;
                         }
                         var bridge = getBridge();
                         if (serialized.length > 0 && bridge && bridge.onQualityState) {
-                            var stateKey = activeFn + '|' + activeLabel + '|' + serialized.map(function(x){ return x.fn + ':' + x.label; }).join(',');
+                            var stateKey = activeFn + '|' + activeLabel + '|' + serialized.map(function(x){ return x[QA.fn] + ':' + x.label; }).join(',');
                             if (window.__yspLastQualityStateKey !== stateKey) {
                                 window.__yspLastQualityStateKey = stateKey;
                                 bridge.onQualityState(activeFn, activeLabel, JSON.stringify(serialized));
@@ -428,7 +448,7 @@ object YangshipinBridgeScripts {
                     if (checkPlayerRetryError()) return;
 
                     var video = document.querySelector('.tv-main-con-l-vid video')
-                        || document.querySelector('video[id^="myvideo"]')
+                        || document.querySelector('video[id^="' + P.vid + '"]')
                         || document.querySelector('video');
                     if (!video) return;
 
@@ -445,7 +465,7 @@ object YangshipinBridgeScripts {
                     var elapsed = Date.now() - (window.__yspSwitchAt || 0);
                     var videoRecreated = !!window.__yspPrevVideo && video !== window.__yspPrevVideo;
                     var matchesNewChannel = (window.__yspSwitchAt === 0)
-                        || (window.__yspExpectedStreamId && video.id === ('myvideo' + window.__yspExpectedStreamId))
+                        || (window.__yspExpectedStreamId && video.id === (P.vid + window.__yspExpectedStreamId))
                         || (curSrc && curSrc !== window.__yspPrevSrc && elapsed >= 450)
 
                         || (videoRecreated && elapsed >= 2400);
@@ -509,17 +529,17 @@ object YangshipinBridgeScripts {
                     setTimeout(function() {
                         try {
                             var dvm = window.__yspFindTvVm ? window.__yspFindTvVm() : null;
-                            var dplayer = dvm && dvm.${'$'}refs ? dvm.${'$'}refs.player : null;
-                            var dcb = dplayer && dplayer.myPoster && dplayer.myPoster.${'$'}refs
-                                ? dplayer.myPoster.${'$'}refs.controlBar
+                            var dplayer = dvm && dvm.${'$'}refs ? dvm.${'$'}refs[QA.player] : null;
+                            var dcb = dplayer && dplayer[QA.poster] && dplayer[QA.poster].${'$'}refs
+                                ? dplayer[QA.poster].${'$'}refs[QA.bar]
                                 : null;
                             var diag = [
                                 'vm=' + (dvm ? 1 : 0),
-                                'tabA=' + (dvm && dvm.tabA ? dvm.tabA.length : 0),
-                                'tabB=' + (dvm && dvm.tabB ? dvm.tabB.length : 0),
+                                'tabA=' + (dvm && dvm[GA] ? dvm[GA].length : 0),
+                                'tabB=' + (dvm && dvm[GB] ? dvm[GB].length : 0),
                                 'controlBar=' + (dcb ? 1 : 0),
-                                'quality=' + (dcb && dcb.qualityList ? dcb.qualityList.length : 0),
-                                'video=' + (document.querySelector('video[id^="myvideo"]') ? 1 : 0)
+                                'quality=' + (dcb && dcb[QA.list] ? dcb[QA.list].length : 0),
+                                'video=' + (document.querySelector('video[id^="' + P.vid + '"]') ? 1 : 0)
                             ].join(',');
                             notifyState('DIAGNOSTIC', diag);
                         } catch (eDiag) {}
@@ -657,6 +677,7 @@ object YangshipinBridgeScripts {
         val selectIndex = if (channel.category == ChannelCategory.WEISHI) 1 else 0
         val pidJson = JSONObject.quote(channel.pid)
         val streamIdJson = JSONObject.quote(channel.streamId.orEmpty())
+        val profileJs = BridgeProfileStore.currentJsLiteral()
         val bridgeCallback = if (notifyViaBridge) {
             """                try {
                     var bridge = window.__yspBridge || window.AndroidTvBridge || null;
@@ -670,6 +691,9 @@ object YangshipinBridgeScripts {
         }
 
         return """            (function() {
+                var P = window.__yspProfile || $profileJs;
+                window.__yspProfile = P;
+                var GA = P.g[0], GB = P.g[1], FA = P.f, QA = P.q, EA = P.epg;
                 window.__yspGen = $generation;
                 window.__yspSwitchAt = Date.now();
                 window.__yspExpectedPid = $pidJson;
@@ -689,23 +713,23 @@ object YangshipinBridgeScripts {
                 var switched = false;
                 try {
                     var vm = window.__yspFindTvVm ? window.__yspFindTvVm() : null;
-                    if (vm && Array.isArray(vm.tabA) && Array.isArray(vm.tabB)) {
-                        var list = ($selectIndex === 1) ? vm.tabB : vm.tabA;
+                    if (vm && Array.isArray(vm[GA]) && Array.isArray(vm[GB])) {
+                        var list = ($selectIndex === 1) ? vm[GB] : vm[GA];
                         var target = null;
                         if ($pidJson) {
                             for (var i = 0; i < list.length; i++) {
-                                if (String(list[i].pid) === $pidJson) { target = list[i]; break; }
+                                if (String(list[i][FA.pid]) === $pidJson) { target = list[i]; break; }
                             }
                         }
                         if (!target && ${channel.categoryIndex} >= 0 && ${channel.categoryIndex} < list.length) {
                             target = list[${channel.categoryIndex}];
                         }
-                        if (target && typeof vm.changeTV === 'function') {
+                        if (target && typeof vm[P.a.change] === 'function') {
                             vm.selectIndex = $selectIndex;
-                            if (vm.tvIndex && String(vm.tvIndex.pid) === String(target.pid)) {
-                                if (typeof vm.init === 'function') vm.init();
+                            if (vm[EA.index] && String(vm[EA.index][FA.pid]) === String(target[FA.pid])) {
+                                if (typeof vm[P.a.replay] === 'function') vm[P.a.replay]();
                             } else {
-                                vm.changeTV(target);
+                                vm[P.a.change](target);
                             }
                             switched = true;
                         }
@@ -737,7 +761,11 @@ object YangshipinBridgeScripts {
     fun buildSelectQualityJs(option: QualityOption): String {
         val fnJson = JSONObject.quote(option.fn)
         val labelJson = JSONObject.quote(option.label)
+        val profileJs = BridgeProfileStore.currentJsLiteral()
         return """            (function() {
+                var P = window.__yspProfile || $profileJs;
+                window.__yspProfile = P;
+                var GA = P.g[0], GB = P.g[1], FA = P.f, QA = P.q, EA = P.epg;
                 window.__yspPreferredFn = $fnJson;
                 window.__yspPreferredLabel = $labelJson;
                 window.__yspLastQualityStateKey = '';
@@ -749,25 +777,25 @@ object YangshipinBridgeScripts {
                 window.__yspFallbackReportedGen = -1;
                 try {
                     var vm = window.__yspFindTvVm ? window.__yspFindTvVm() : null;
-                    var player = vm && vm.${'$'}refs ? vm.${'$'}refs.player : null;
+                    var player = vm && vm.${'$'}refs ? vm.${'$'}refs[P.q.player] : null;
                     if (!player) return 'NO_PLAYER';
-                    var controlBar = player.myPoster && player.myPoster.${'$'}refs
-                        ? player.myPoster.${'$'}refs.controlBar
+                    var controlBar = player[QA.poster] && player[QA.poster].${'$'}refs
+                        ? player[QA.poster].${'$'}refs[QA.bar]
                         : null;
-                    var qList = (controlBar && Array.isArray(controlBar.qualityList) && controlBar.qualityList.length > 0)
-                        ? controlBar.qualityList
+                    var qList = (controlBar && Array.isArray(controlBar[QA.list]) && controlBar[QA.list].length > 0)
+                        ? controlBar[QA.list]
                         : (player.videoInfo && Array.isArray(player.videoInfo.definition) ? player.videoInfo.definition : []);
                     var target = null;
                     for (var i = 0; i < qList.length; i++) {
-                        if (String(qList[i].fn) === $fnJson) { target = qList[i]; break; }
+                        if (String(qList[i][QA.fn]) === $fnJson) { target = qList[i]; break; }
                     }
                     if (!target) return 'NOT_FOUND';
-                    var curPid = String((vm.tvIndex && vm.tvIndex.pid) || '');
-                    window.__yspQualitySwitchedKey = curPid + ':' + target.fn;
-                    window.__yspPendingQualityFn = String(target.fn);
+                    var curPid = String((vm[EA.index] && vm[EA.index][FA.pid]) || '');
+                    window.__yspQualitySwitchedKey = curPid + ':' + target[QA.fn];
+                    window.__yspPendingQualityFn = String(target[QA.fn]);
                     window.__yspPendingQualityAt = Date.now();
-                    if (controlBar && typeof controlBar.setQuality === 'function') {
-                        controlBar.setQuality(target);
+                    if (controlBar && typeof controlBar[QA.setter] === 'function') {
+                        controlBar[QA.setter](target);
                         return 'SWITCHED';
                     }
                     if (typeof player.onChangeQuality === 'function') {

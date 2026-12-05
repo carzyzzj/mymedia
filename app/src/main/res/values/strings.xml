@@ -18,6 +18,12 @@
     <string name="menu_toggle_on">开</string>
     <string name="menu_toggle_off">关</string>
     <string name="menu_wake_refresh_title">唤醒后自动刷新</string>
+    <string name="menu_config_update_title">配置自动更新</string>
+    <string name="config_update_enabled_notice">已开启：启动时自动检查并更新页面配置</string>
+    <string name="config_update_disabled_notice">已关闭：不再自动更新页面配置</string>
+    <string name="config_update_applied_notice">配置已更新（%1$s）</string>
+    <string name="config_update_uptodate_notice">配置已是最新</string>
+    <string name="config_update_failed_notice">配置更新失败，继续使用本地配置</string>
     <string name="wake_refresh_enabled_notice">已开启：休眠唤醒后自动重新连接直播</string>
     <string name="wake_refresh_disabled_notice">已关闭休眠唤醒自动刷新</string>
     <string name="wake_refresh_notice">已从休眠唤醒，正在重新连接直播…</string>
