@@ -1,0 +1,19 @@
+{
+  "name": "ysp-probe",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "央视频 TV 页结构探测器 —— 自动检测 CCTV-TV App 依赖的私有实现是否仍然有效",
+  "scripts": {
+    "probe": "node src/index.js",
+    "probe:json": "node src/index.js --json-only",
+    "probe:profile": "node src/index.js --json-only",
+    "baseline": "node src/index.js --update-baseline"
+  },
+  "dependencies": {
+    "playwright-core": "^1.49.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

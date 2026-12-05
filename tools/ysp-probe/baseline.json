@@ -1,0 +1,419 @@
+{
+  "createdAt": "2026-12-05T04:37:07.514Z",
+  "url": "https://www.yangshipin.cn/tv/home?pid=600001811",
+  "score": 100,
+  "flat": {
+    "l3.vueNodeCount": 20,
+    "l3.vueNodesSample": [
+      {
+        "tag": "DIV",
+        "cls": "",
+        "id": "app"
+      },
+      {
+        "tag": "DIV",
+        "cls": "comPadding",
+        "id": ""
+      },
+      {
+        "tag": "DIV",
+        "cls": "header actComWidth-item header-fixed",
+        "id": ""
+      },
+      {
+        "tag": "DIV",
+        "cls": "winG-mask fontSet",
+        "id": ""
+      },
+      {
+        "tag": "DIV",
+        "cls": "winD fontSet",
+        "id": "headerHistory"
+      },
+      {
+        "tag": "DIV",
+        "cls": "winY-mask fontSet",
+        "id": ""
+      },
+      {
+        "tag": "DIV",
+        "cls": "",
+        "id": ""
+      },
+      {
+        "tag": "DIV",
+        "cls": "winA-mask",
+        "id": ""
+      }
+    ],
+    "l3.vueRootCount": 1,
+    "l3.vmFound": true,
+    "l3.vmComponentName": "TVA",
+    "l3.componentsScanned": 11,
+    "l3.tabACount": 40,
+    "l3.tabBCount": 24,
+    "l3.channelFieldCoverage": {
+      "pid": {
+        "present": 64,
+        "total": 64,
+        "ratio": 100
+      },
+      "channelName": {
+        "present": 64,
+        "total": 64,
+        "ratio": 100
+      },
+      "tvLogo": {
+        "present": 64,
+        "total": 64,
+        "ratio": 100
+      },
+      "streamId": {
+        "present": 64,
+        "total": 64,
+        "ratio": 100
+      },
+      "isVip": {
+        "present": 13,
+        "total": 64,
+        "ratio": 20
+      },
+      "isLimitedFree": {
+        "present": 3,
+        "total": 64,
+        "ratio": 5
+      },
+      "viewRights": {
+        "present": 64,
+        "total": 64,
+        "ratio": 100
+      },
+      "payType": {
+        "present": 64,
+        "total": 64,
+        "ratio": 100
+      }
+    },
+    "l3.channelCoreFieldsOk": true,
+    "l3.channelFields": {
+      "present": 64,
+      "total": 64,
+      "ratio": 100
+    },
+    "l3.firstChannelSample": {
+      "pid": "600001859",
+      "name": "CCTV1",
+      "streamId": "2024078201",
+      "isVip": false,
+      "viewRights": []
+    },
+    "l3.vidEqualsStreamId": true,
+    "l3.changeTVType": "function",
+    "l3.initType": "function",
+    "l3.vmMethodCount": 39,
+    "l3.vmMethods": [
+      "ifLogin",
+      "ifApp",
+      "gotoLogin",
+      "loginOut",
+      "getUserInfo",
+      "isBind",
+      "gotoBind",
+      "payAttention",
+      "isAttentionAcc",
+      "order",
+      "isOrdered",
+      "sendBoss",
+      "initBoss",
+      "shareInit",
+      "initShare",
+      "iosHack",
+      "getCode",
+      "getUser",
+      "setCookie",
+      "getCookie",
+      "goTop",
+      "onBottom",
+      "getTop",
+      "gotoTop",
+      "setCenter",
+      "avatarLoadError",
+      "init",
+      "getInit",
+      "handleJiemudanInfo",
+      "openJeimu",
+      "changeIndex",
+      "changeDay",
+      "changeTV",
+      "setTvConfig",
+      "parseData",
+      "onOpenVip",
+      "onClose",
+      "setPoll",
+      "visiMethod"
+    ],
+    "l3.arrayCandidates": [
+      {
+        "key": "tabA",
+        "len": 40,
+        "hasPid": true,
+        "hasName": true,
+        "hasStream": true,
+        "keys": [
+          "programDates",
+          "viewRights",
+          "dataType",
+          "channelName",
+          "pid",
+          "tvLogo",
+          "streamId",
+          "timeShiftReviewFlag",
+          "channelType",
+          "selectTvLogo",
+          "coverUrl",
+          "imgtagVer"
+        ]
+      },
+      {
+        "key": "tabB",
+        "len": 24,
+        "hasPid": true,
+        "hasName": true,
+        "hasStream": true,
+        "keys": [
+          "programDates",
+          "viewRights",
+          "dataType",
+          "channelName",
+          "pid",
+          "tvLogo",
+          "streamId",
+          "timeShiftReviewFlag",
+          "channelType",
+          "selectTvLogo",
+          "coverUrl",
+          "imgtagVer"
+        ]
+      },
+      {
+        "key": "currentJiemu",
+        "len": 34,
+        "hasPid": false,
+        "hasName": true,
+        "hasStream": false,
+        "keys": [
+          "programId",
+          "name",
+          "st",
+          "et",
+          "startTime",
+          "endTime",
+          "duration",
+          "copyrightFlag",
+          "timeShiftReviewFlag",
+          "sta"
+        ]
+      },
+      {
+        "key": "jiemudanInfo",
+        "len": 34,
+        "hasPid": false,
+        "hasName": true,
+        "hasStream": false,
+        "keys": [
+          "programId",
+          "name",
+          "st",
+          "et",
+          "startTime",
+          "endTime",
+          "duration",
+          "copyrightFlag",
+          "timeShiftReviewFlag",
+          "sta"
+        ]
+      }
+    ],
+    "l3.tvIndexPid": "600001811",
+    "l3.playerFound": true,
+    "l3.controlBarFound": true,
+    "l3.qualityListCount": 3,
+    "l3.qualityListSample": [
+      {
+        "fn": "fhd",
+        "cname": "蓝光",
+        "name": "1080P"
+      },
+      {
+        "fn": "shd",
+        "cname": "超清",
+        "name": "720P"
+      },
+      {
+        "fn": "hd",
+        "cname": "高清",
+        "name": "540P"
+      }
+    ],
+    "l3.qualityActiveFn": null,
+    "l3.qualityItemKeys": [
+      "fn",
+      "name",
+      "cname",
+      "url"
+    ],
+    "l3.controlBarComponentName": null,
+    "l3.controlBarMethods": [
+      "ifLogin",
+      "ifApp",
+      "gotoLogin",
+      "loginOut",
+      "getUserInfo",
+      "isBind",
+      "gotoBind",
+      "payAttention",
+      "isAttentionAcc",
+      "order",
+      "isOrdered",
+      "sendBoss",
+      "initBoss",
+      "shareInit",
+      "initShare",
+      "iosHack",
+      "getCode",
+      "getUser",
+      "setCookie",
+      "getCookie",
+      "goTop",
+      "onBottom",
+      "getTop",
+      "gotoTop",
+      "setCenter",
+      "avatarLoadError",
+      "formatTime",
+      "togglePlay",
+      "pause",
+      "toggleFullScreen",
+      "addEventExitFullScreen",
+      "closeFullScreen",
+      "toggleVideoFull",
+      "toggleFullFunc",
+      "togglePip",
+      "ExitPiP",
+      "timeFormat",
+      "getOS",
+      "PvLoad",
+      "PvLoadEnd",
+      "onPvPerChange",
+      "PvEnd",
+      "changeVolume",
+      "showVolumeFunc",
+      "hideVolumeFunc",
+      "onPvVolumeChange",
+      "hideQualityFunc",
+      "showQualityFunc",
+      "setQuality",
+      "finishQuality",
+      "hideQualityTip",
+      "qualityShowText",
+      "hideVolumeMutedTip",
+      "clickRepeatedly",
+      "hideAllTips",
+      "checkVipClock",
+      "vipTipsShow",
+      "isVipFnTipsShow",
+      "isStatusTipsShow",
+      "openVip"
+    ],
+    "l3.qualitySetterFound": true,
+    "l3.qualitySetterCandidates": [
+      "hideQualityFunc",
+      "showQualityFunc",
+      "setQuality",
+      "finishQuality",
+      "hideQualityTip",
+      "qualityShowText"
+    ],
+    "l3.qualityUrlIsM3u8": true,
+    "l3.qualityUrlHost": "hlsliveali-cdn.ysp.cctv.cn",
+    "l3.qualityUrlSigned": true,
+    "l3.qualityUrlParams": [
+      "from",
+      "svrtime",
+      "pid",
+      "cdn",
+      "revoi"
+    ],
+    "l3.nowPlayItemFound": true,
+    "l3.nowPlayItemKind": "string",
+    "l3.jiemudanCount": 34,
+    "l3.jiemudanStaDist": {
+      "1": 19,
+      "2": 1,
+      "3": 14
+    },
+    "l3.videoCount": 1,
+    "l3.videoId": "myvideo2029797201",
+    "l3.videoIdMatchesPattern": true,
+    "l3.videoReadyState": 4,
+    "l3.videoCurrentTime": 0.64,
+    "l3.videoPaused": false,
+    "l3.videoSrc": "blob:https://www.yangshipin.cn/4feb87c0-9563-4343-9ed7-010b4bf53065",
+    "l3.videoSeekableEnd": 15.98,
+    "l2.globalStates": {
+      "__NUXT__": false,
+      "__INITIAL_STATE__": false,
+      "__PINIA__": false,
+      "__VUE__": false,
+      "__VUE_DEVTOOLS_GLOBAL_HOOK__": false
+    },
+    "l2.framework": {
+      "vue": false,
+      "react": false,
+      "nuxt": false,
+      "appAttrs": [
+        "id"
+      ]
+    },
+    "l2.scriptCount": 21,
+    "l2.styleCount": 9,
+    "l2.nodeCount": 1049,
+    "l2.scriptPaths": [
+      "/QTSDK/quicktracking-sdk/qt_web.umd.js",
+      "/CCTVVideo/CCTVVideoAssets/v11/js/zepto.min.js",
+      "/CCTVVideo/cctvh5-openapi/cctvh5-openapi.min.js",
+      "/CCTVVideo/cctvh5-trace/cctvh5-trace.min.js",
+      "/CCTVVideo/CCTVVideoAssets/v1/js/vconsole.min.js",
+      "/assets/2022/ysp_account/yspLogin.min.js",
+      "/assets/2024/wasm/RJq7sO71JF.js",
+      "/assets/2025/wasm/hls.cmg.js",
+      "/assets/2025/wasm/cmg.worker.js",
+      "/static/project/test/player/vr/index.js",
+      "/js/chunk-676e57b6.2e3e1313.js",
+      "/js/chunk-2f54d17e.d5c40ada.js",
+      "/js/chunk-71d9f9a0.84c1ff01.js",
+      "/js/chunk-1fbb0408.e936d30b.js",
+      "/js/chunk-12d35a28.d66fc12e.js"
+    ],
+    "l2.title": "央视频 - 有品质的视频社交媒体",
+    "l2.metaDescription": null,
+    "l2.riskSignals": {
+      "loginWall": false,
+      "captcha": false
+    },
+    "l2.emeCapability": {
+      "requestMediaKeySystemAccess": true,
+      "mediaSource": true,
+      "webassembly": true
+    },
+    "l1.totalRequests": 24,
+    "l1.channelListApis": [],
+    "l1.epgApis": [],
+    "l1.playurlApis": [],
+    "l1.hlsSeen": [],
+    "l1.mseMimes": [
+      "audio/mp4;codecs=mp4a.40.2",
+      "video/mp4;codecs=avc1.640029"
+    ]
+  }
+}
