@@ -51,7 +51,6 @@ const stamp = report.generatedAt.replace(/[:.]/g, '-');
 writeFileSync(join(OUT_DIR, `report-${stamp}.json`), JSON.stringify(finalReport, null, 2));
 writeFileSync(join(OUT_DIR, 'latest.json'), JSON.stringify(finalReport, null, 2));
 
-// ---- 生成 App 可消费的 profile ----
 const profile = emitProfile(finalReport);
 writeFileSync(join(OUT_DIR, 'profile.json'), JSON.stringify(profile, null, 2));
 writeFileSync(join(OUT_DIR, 'profile.js'), emitOverridesJs(profile));
@@ -77,8 +76,6 @@ if (!jsonOnly) {
   console.log(JSON.stringify({ score: sc.score, verdict: sc.verdict, failed: sc.failed }, null, 2));
 }
 
-// 退出码：给 CI 用来做失败告警
-// 0 = 健康；1 = 退化（需要关注）；3 = 已坏（必须改 App）
 if (sc.verdict === 'BROKEN' || sc.verdict === 'BLOCKED_BY_SITE') process.exit(3);
 if (sc.verdict === 'DEGRADED') process.exit(1);
 process.exit(0);

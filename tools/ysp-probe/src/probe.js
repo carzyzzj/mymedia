@@ -10,9 +10,6 @@ export const DEFAULT_URL = 'https://www.yangshipin.cn/tv/home?pid=600001811';
 const DESKTOP_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-/**
- * 找浏览器：优先环境变量，其次常见系统路径，最后退回 playwright 自带。
- */
 function resolveChromiumPath() {
   const candidates = [
     process.env.CHROMIUM_PATH,
@@ -74,7 +71,6 @@ export async function probe(options = {}) {
   }
   const navMs = Date.now() - navStart;
 
-  // 轮询等 Vue 树就绪（页面是异步渲染的，goto 返回时 vm 通常还没有）
   let ready = false;
   const pollStart = Date.now();
   while (Date.now() - pollStart < maxWaitMs) {
@@ -115,7 +111,7 @@ export async function probe(options = {}) {
     }
     await page.waitForTimeout(500);
   }
-  // 再多等一会儿，让接口请求和节目单都发完
+
   await page.waitForTimeout(3000);
 
   const l3 = await page.evaluate(COLLECT_L3).catch((e) => ({ ok: false, items: {}, errors: [String(e.message)] }));

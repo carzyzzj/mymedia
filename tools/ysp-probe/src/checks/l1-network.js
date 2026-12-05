@@ -1,9 +1,3 @@
-/**
- * L1：接口层（最稳定的一层）
- * 不是自己去请求，而是把页面自己发出去的请求记录下来 —— 接口改版时前端自己先挂，
- * 所以这层的字段变化是最早、最准的改版信号。
- */
-
 export function collectL1(hookData) {
   const reqs = (hookData && hookData.requests) || [];
 

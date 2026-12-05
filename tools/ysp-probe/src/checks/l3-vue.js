@@ -1,8 +1,3 @@
-/**
- * L3：Vue 私有实现检测（当前 App 主力依赖的这一层）
- * 逐项对应 App 代码里写死的标识符，任何一项变红就是"必须改 App"的信号。
- */
-
 export const COLLECT_L3 = `
 (function () {
   var R = { ok: false, items: {}, errors: [] };

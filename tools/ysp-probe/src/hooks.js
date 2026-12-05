@@ -1,9 +1,3 @@
-/**
- * 在 document-start 注入的钩子脚本。
- * 目的：在页面自己的 JS 跑起来之前，把"数据入口"接住 ——
- * 这样即使 DOM/Vue 结构全变了，只要页面还从接口拿数据，我们仍能拿到线索。
- */
-
 export const HOOK_SCRIPT = `
 (function () {
   if (window.__yspProbeHooked) return;

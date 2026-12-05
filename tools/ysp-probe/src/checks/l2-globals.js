@@ -1,8 +1,3 @@
-/**
- * L2：全局状态与框架指纹
- * 用来判断"页面是不是还是同一个前端"，以及有没有更稳定的数据入口。
- */
-
 export const COLLECT_L2 = `
 (function () {
   var items = {};

@@ -1,12 +1,3 @@
-/**
- * 把一次探测报告转换成 App 可直接消费的 profile.json。
- *
- * 设计原则：
- * 1. 只写"实测到的"，不猜。没观测到就不输出该字段。
- * 2. 每个动作都带 confidence 与 source（是命中强特征还是启发式）。
- * 3. 置信度不足的项进入 needsReview，App 侧应降级而不是盲用。
- */
-
 export const PROFILE_SCHEMA_VERSION = 1;
 
 function val(report, layer, key) {
@@ -15,7 +6,6 @@ function val(report, layer, key) {
   return item.value !== undefined ? item.value : item;
 }
 
-/** 按正则给方法名打分 */
 function scoreMethods(methods, rules) {
   const hits = [];
   for (const m of methods || []) {
@@ -32,7 +22,6 @@ function scoreMethods(methods, rules) {
 export function emitProfile(report) {
   const needsReview = [];
 
-  // ---------- 1. 频道容器 ----------
   const tabA = Number(val(report, 'l3', 'tabACount') ?? 0);
   const tabB = Number(val(report, 'l3', 'tabBCount') ?? 0);
   const arrayCandidates = val(report, 'l3', 'arrayCandidates') || [];
@@ -42,7 +31,7 @@ export function emitProfile(report) {
   if (tabB > 0) groups.push({ key: 'tabB', label: '卫视', count: tabB, confidence: 1 });
 
   if (!groups.length) {
-    // tabA/tabB 没了 —— 靠结构特征找回候选容器
+
     for (const c of arrayCandidates) {
       const conf = c.hasPid && c.hasName ? 0.75 : c.hasPid || c.hasName ? 0.55 : 0.4;
       groups.push({
@@ -60,7 +49,6 @@ export function emitProfile(report) {
     }
   }
 
-  // ---------- 2. 字段映射 ----------
   const coverage = val(report, 'l3', 'channelFieldCoverage') || {};
   const present = (k) => (coverage[k]?.present ?? 0) > 0;
 
@@ -83,7 +71,6 @@ export function emitProfile(report) {
     if (!fields[role]) needsReview.push(`核心字段 ${role} 未在频道对象中找到`);
   }
 
-  // ---------- 3. 动作 ----------
   const methods = val(report, 'l3', 'vmMethods') || [];
 
   const changeHits = scoreMethods(methods, [
@@ -111,7 +98,6 @@ export function emitProfile(report) {
   if (replayHits[0]) actions.replay = replayHits[0];
   if (configHits[0]) actions.setTvConfig = configHits[0];
 
-  // ---------- 4. 播放器与画质 ----------
   const videoId = String(val(report, 'l3', 'videoId') || '');
   const idPrefix = val(report, 'l3', 'videoIdMatchesPattern') && videoId
     ? videoId.replace(/\d+$/, '')
@@ -155,10 +141,9 @@ export function emitProfile(report) {
   if (!player.quality.available) needsReview.push('画质控制入口不可达，画质切换功能应禁用');
   else if (!player.quality.setter) needsReview.push('画质 setter 未识别，需人工确认方法名');
 
-  // ---------- 5. 取流能力 ----------
   const directM3u8 = Boolean(val(report, 'l3', 'qualityUrlIsM3u8'));
   const stream = {
-    /** 能否从 qualityList[].url 直接拿到 m3u8 —— 为 true 时可完全绕开网页播放器 */
+
     directM3u8,
     source: directM3u8 ? 'qualityList[].url' : null,
     host: val(report, 'l3', 'qualityUrlHost') || null,
@@ -172,7 +157,6 @@ export function emitProfile(report) {
     needsReview.push('取流地址带时效签名，需每次从页面现取，不能落盘缓存');
   }
 
-  // ---------- 6. 节目单 ----------
   const epg = {
     available: Number(val(report, 'l3', 'jiemudanCount') ?? 0) > 0,
     path: 'jiemudanInfo',
@@ -182,15 +166,12 @@ export function emitProfile(report) {
   };
   if (!epg.available) needsReview.push('节目单不可取，EPG 显示应降级');
 
-  // ---------- 7. 组件识别 ----------
   const componentName = val(report, 'l3', 'vmComponentName') || null;
 
-  // ---------- 8. 风险 ----------
   const risk = val(report, 'l2', 'riskSignals') || {};
   if (risk.loginWall) needsReview.push('检测到登录墙：任何适配参数都无意义，只能降级为手动网页模式');
   if (risk.captcha) needsReview.push('检测到人机验证：同上');
 
-  // ---------- 9. 置信度汇总 ----------
   const confScores = [];
   groups.forEach((g) => confScores.push(g.confidence));
   if (actions.changeChannel) confScores.push(actions.changeChannel.confidence);
@@ -222,10 +203,7 @@ export function emitProfile(report) {
     epg,
     risks: { loginWall: Boolean(risk.loginWall), captcha: Boolean(risk.captcha) },
     confidence: { overall, needsReview },
-    /**
-     * 指纹：只放"结构型"特征，用于判断 profile 是否过期。
-     * 不含播放进度、blob 地址这类每次都变的值。
-     */
+
     fingerprint: {
       componentName,
       groupKeys: groups.map((g) => g.key),
@@ -240,7 +218,6 @@ export function emitProfile(report) {
   };
 }
 
-/** 把 profile 转成可注入的 JS 覆盖对象（供已支持 override 的 App 热更新用） */
 export function emitOverridesJs(profile) {
   const o = {
     api: profile.schemaVersion,

@@ -1,8 +1,3 @@
-/**
- * 评分与基线对比。
- * 评分的意义不是精确数值，而是给"要不要改 App"一个明确结论。
- */
-
 const CRITICAL = [
   { path: 'l3.items.vmFound.value', label: 'Vue 树可达（tabA/tabB）', weight: 25 },
   { path: 'l3.items.channelCoreFieldsOk.value', label: '频道核心字段齐全（pid/channelName/streamId）', weight: 20 },
@@ -45,7 +40,6 @@ export function score(report) {
   if (s < 60) verdict = 'BROKEN';
   else if (s < 90) verdict = 'DEGRADED';
 
-  // 风控信号优先级最高
   const risk = get(flat, 'l2.items.riskSignals.value');
   if (risk && (risk.loginWall || risk.captcha)) verdict = 'BLOCKED_BY_SITE';
 
@@ -61,10 +55,6 @@ function flattenItems(layerObj, prefix) {
   return out;
 }
 
-/**
- * 这些字段每次运行都会变（播放进度、blob 地址、当前频道），
- * 放进 diff 只会产生噪音，必须在对比时排除。
- */
 const VOLATILE_KEYS = [
   /^l3\.videoCurrentTime$/,
   /^l3\.videoSeekableEnd$/,
