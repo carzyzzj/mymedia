@@ -1,0 +1,25 @@
+*.iml
+.gradle/
+.kotlin/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.cxx/
+*.apk
+*.ap_
+*.aab
+*.jks
+*.keystore
+*.hprof
+*.log
+
+# 签名材料，禁止提交（仓库是 public）
+*.jks
+*.keystore
+keystore.properties
+
+# apk 目录保留成品包，供直接下载
+!apk/*.apk

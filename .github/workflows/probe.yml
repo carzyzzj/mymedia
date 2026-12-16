@@ -1,0 +1,293 @@
+name: probe
+
+on:
+  schedule:
+    # 每 12 小时一次（UTC 01:00 / 13:00）= 北京时间 09:00 / 21:00
+    - cron: '0 1,13 * * *'
+  workflow_dispatch:
+    inputs:
+      update_baseline:
+        description: 'store current result as new baseline'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools/ysp-probe
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tools/ysp-probe/package-lock.json
+
+      - name: install deps
+        run: npm install --no-audit --no-fund
+
+      - name: cache playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-chromium-${{ hashFiles('tools/ysp-probe/package-lock.json') }}
+
+      - name: install chromium
+        run: |
+          # 之前用 `npx playwright-core install --with-deps` 在非 root 下跑 apt，必然失败再回退 apt，
+          # 每 12 小时白跑一次失败 + 一次 apt 安装。现在拆开：浏览器装到用户缓存（可 cache），
+          # 系统依赖单独用 sudo 装，失败也不致命（ubuntu-latest 通常已带）。
+          npx playwright-core install chromium
+          # sudo 下 PATH 可能不含 node 工具链，显式带过去；装系统依赖失败不致命（runner 通常已够用）
+          sudo -E env "PATH=$PATH" npx playwright-core install-deps chromium || true
+
+      - name: locate chromium
+        id: chrome
+        run: |
+          P=""
+          for c in "$(which chromium)" "$(which chromium-browser)" "$(which google-chrome)"; do
+            if [ -n "$c" ] && [ -x "$c" ]; then P="$c"; break; fi
+          done
+          if [ -z "$P" ]; then
+            P=$(find "$HOME/.cache/ms-playwright" -name 'chrome' -type f 2>/dev/null | head -1)
+          fi
+          echo "path=$P" >> "$GITHUB_OUTPUT"
+          echo "browser: $P"
+
+      - name: run probe
+        id: probe
+        env:
+          CHROMIUM_PATH: ${{ steps.chrome.outputs.path }}
+        run: |
+          set +e
+          # 网络抖动（ERR_CONNECTION_RESET / 超时）会伪装成结构降级，先重试两次再判失败
+          CODE=1
+          for i in 1 2 3; do
+            node src/index.js ${{ inputs.update_baseline && '--update-baseline' || '' }} 2>&1 | tee "/tmp/probe-$i.log"
+            CODE=${PIPESTATUS[0]}
+            echo "attempt $i exit code: $CODE"
+            if [ "$CODE" = "0" ]; then break; fi
+            if [ "$i" -lt 3 ]; then sleep 45; fi
+          done
+          if [ "$CODE" != "0" ]; then
+            mkdir -p out
+            tail -n 20 "/tmp/probe-$i.log" > out/fatal.txt 2>/dev/null || true
+          fi
+          echo "exit_code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "exit code: $CODE"
+          exit 0
+
+      - name: upload report
+        uses: actions/upload-artifact@v7
+        with:
+          name: probe-report-${{ github.run_number }}
+          path: |
+            tools/ysp-probe/out/latest.json
+            tools/ysp-probe/out/profile.json
+            tools/ysp-probe/out/profile.js
+            tools/ysp-probe/out/report-*.json
+          retention-days: 30
+
+      - name: merge with previous profile
+        if: ${{ steps.probe.outputs.exit_code == '0' }}
+        run: |
+          node src/merge-profile.js probe-profile/profile.json out/profile.json out/profile.json
+
+      - name: validate profile
+        if: ${{ steps.probe.outputs.exit_code == '0' }}
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("tools/ysp-probe/out/profile.json", "utf8"));
+            const bad = [];
+            const need = (cond, name) => { if (!cond) bad.push(name); };
+            need(p.schemaVersion >= 1, "schemaVersion");
+            need(p.component && p.component.name, "component.name");
+            need(p.channels && p.channels.groups && p.channels.groups.length === 2, "channels.groups");
+            const f = (p.channels && p.channels.fields) || {};
+            need(f.pid && f.name && f.logo && f.streamId, "channels.fields");
+            const q = (p.player && p.player.quality) || {};
+            need(p.player && p.player.videoIdPrefix, "player.videoIdPrefix");
+            need(q.path, "player.quality.path");
+            need(q.listKey, "player.quality.listKey");
+            need(q.fields && q.fields.fn && q.fields.name, "player.quality.fields");
+            need(Array.isArray(q.options) && q.options.length > 0, "player.quality.options");
+            need(p.epg && p.epg.path, "epg.path");
+            if (bad.length) {
+              console.log("profile incomplete: " + bad.join(", "));
+              process.exit(1);
+            }
+            console.log("profile ok");
+          '
+
+      - name: sync profile when healthy
+        id: sync
+        if: ${{ steps.probe.outputs.exit_code == '0' }}
+        run: |
+          mkdir -p probe-profile
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p app/src/main/assets
+          set +e
+          node -e '
+            const fs = require("fs");
+            const cur = JSON.parse(fs.readFileSync("tools/ysp-probe/probe-profile/profile.json", "utf8"));
+            const neu = JSON.parse(fs.readFileSync("tools/ysp-probe/out/profile.json", "utf8"));
+            const strip = (o) => { const c = JSON.parse(JSON.stringify(o)); delete c.generatedAt; return JSON.stringify(c); };
+            if (strip(cur) === strip(neu)) process.exit(2);
+          '
+          RC=$?
+          set -e
+          if [ "$RC" = "2" ]; then
+            echo "profile unchanged"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [ "$RC" = "0" ] || exit "$RC"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          cp tools/ysp-probe/out/profile.json tools/ysp-probe/probe-profile/profile.json
+          cp tools/ysp-probe/out/profile.json app/src/main/assets/profile.json
+          # 只更新工作区文件和 gist，不再往仓库提交
+
+      - name: publish profile to gist
+        if: ${{ steps.sync.outputs.changed == 'true' }}
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: ${{ secrets.GIST_ID || '913ccdde3a4de09c7743e08fc9b6c265' }}
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          if [ -z "$GIST_TOKEN" ] || [ -z "$GIST_ID" ]; then
+            echo "gist secrets not configured, skip"
+            exit 0
+          fi
+          node -e '
+            const fs = require("fs");
+            const body = JSON.stringify({ files: { "profile.json": { content: fs.readFileSync("tools/ysp-probe/probe-profile/profile.json", "utf8") } } });
+            fs.writeFileSync("/tmp/gist.json", body);
+          '
+          CODE=$(curl -s -o /tmp/gist-res.json -w "%{http_code}" -X PATCH \
+            -H "Authorization: token $GIST_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            --data @/tmp/gist.json \
+            "https://api.github.com/gists/$GIST_ID")
+          echo "gist update: $CODE"
+          [ "$CODE" = "200" ] || cat /tmp/gist-res.json
+
+
+      - name: close stale issue when healthy
+        if: ${{ steps.probe.outputs.exit_code == '0' }}
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const open = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'site-change'
+            });
+            for (const issue of open.data) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                body: 'probe 已恢复正常（verdict HEALTHY），自动关闭。'
+              });
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                state: 'closed'
+              });
+              console.log(`closed #${issue.number}`);
+            }
+
+      - name: open issue on failure
+        if: ${{ steps.probe.outputs.exit_code != '0' }}
+        uses: actions/github-script@v8
+        env:
+          EXIT_CODE: ${{ steps.probe.outputs.exit_code }}
+        with:
+          script: |
+            const fs = require('fs');
+            let summary = 'report unavailable';
+            try {
+              const r = JSON.parse(fs.readFileSync('tools/ysp-probe/out/latest.json', 'utf8'));
+              const failed = (r.failed || []).map(f => `- **${f.label}** actual: \`${JSON.stringify(f.actual)}\``).join('\n');
+              const changes = (r.diff && r.diff.changes || []).slice(0, 15)
+                .map(c => `- \`${c.key}\`: \`${JSON.stringify(c.before)}\` -> \`${JSON.stringify(c.after)}\``)
+                .join('\n');
+              summary = [
+                `## verdict: ${r.verdict} (score ${r.score}/100)`,
+                '',
+                failed ? `### failed\n${failed}` : '',
+                changes ? `### diff vs baseline\n${changes}` : '',
+                '',
+                `captured at: ${r.generatedAt}`,
+                `url: ${r.url}`
+              ].join('\n');
+            } catch (e) {
+              summary = `cannot read report: ${e.message}`;
+            }
+
+            let fatal = '';
+            try {
+              fatal = fs.readFileSync('tools/ysp-probe/out/fatal.txt', 'utf8').trim();
+            } catch (e) {}
+            if (fatal) summary += `\n\n### fatal output\n\`\`\`\n${fatal.slice(-1500)}\n\`\`\``;
+
+            const code = process.env.EXIT_CODE;
+
+            // 区分"站点结构变了"和"跑测环境连不上/被拦"：
+            //   exit 2            = 连页面都打不开（网络/被 reset）
+            //   vueNodeCount == 0 = 页面加载了但 Vue 应用没起来（runner IP 被限流/反爬）
+            // 这两种都只在 Actions 里标红，不往 issue 里灌噪音；issue 只留给真正的结构变化。
+            let bootstrap = null;
+            try {
+              const r = JSON.parse(fs.readFileSync('tools/ysp-probe/out/latest.json', 'utf8'));
+              bootstrap = r?.layers?.l3?.items?.vueNodeCount?.value;
+            } catch (e) {}
+            if (code === '2') {
+              core.warning('navigation failed — 网络问题，不归类为站点结构变化，跳过 issue。');
+              return;
+            }
+            if (bootstrap === 0) {
+              core.warning('page did not bootstrap (vueNodeCount=0) — 疑似 runner IP 被限流/反爬，跳过 issue。');
+              return;
+            }
+
+            const title = code === '3' ? '[probe] structure broken' : '[probe] structure degraded';
+
+            const existing = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'site-change'
+            });
+
+            const body = `${summary}\n\n---\nauto generated by \`.github/workflows/probe.yml\``;
+
+            if (existing.data.length) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.data[0].number,
+                body
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: ['site-change']
+              });
+            }

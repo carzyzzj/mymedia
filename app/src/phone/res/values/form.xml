@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">央视直播</string>
+    <string name="osd_hint_mode">上下滑换台   ·   点台标选频道   ·   点画质切换</string>
+    <string name="default_channel_name">CCTV13</string>
+</resources>

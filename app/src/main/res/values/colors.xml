@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tv_black">#FF000000</color>
+    <color name="tv_surface_card">#1AFFFFFF</color>
+    <color name="tv_surface_card_active">#28E50914</color>
+    <color name="tv_surface_card_focused">#42E50914</color>
+    <color name="tv_scrim">#99000000</color>
+    <color name="tv_border_subtle">#24FFFFFF</color>
+    <color name="tv_border_focused">#FFFFFFFF</color>
+    <color name="tv_accent_red">#FFE50914</color>
+    <color name="tv_text_primary">#FFFFFFFF</color>
+    <color name="tv_text_secondary">#B8FFFFFF</color>
+    <color name="tv_text_muted">#7AFFFFFF</color>
+    <color name="tv_logo_plate">#F5FFFFFF</color>
+</resources>

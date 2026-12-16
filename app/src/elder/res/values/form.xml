@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">老人专用直播</string>
+    <string name="osd_hint_mode">▲▼ 换台   ·   数字键直接选频道</string>
+</resources>

@@ -1,0 +1,158 @@
+name: build
+
+# 出三个包：电视版 tv.apk、手机版 mobile.apk、老人专用版 elder.apk
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "版本名（留空则用 gradle 里的 versionName）"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle/**"
+      - "gradlew"
+      - "gradlew.bat"
+      - ".github/workflows/build.yml"
+    tags:
+      - "v*"
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: 准备 Android SDK
+        run: |
+          set -e
+          # 用 runner 上预装的 SDK；缺 35 的组件就补装
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+          if [ ! -d "$SDK/platforms/android-35" ] || [ ! -d "$SDK/build-tools/35.0.0" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          echo "SDK 就绪：$(ls "$SDK/platforms" | tr '\n' ' ')"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: 还原签名证书
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::仓库没有 KEYSTORE_BASE64 密钥，release 包会用 debug 签名"
+          else
+            mkdir -p "$RUNNER_TEMP/sign"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/sign/release.jks"
+            {
+              echo "KEYSTORE_PATH=$RUNNER_TEMP/sign/release.jks"
+              echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "KEY_ALIAS=$KEY_ALIAS"
+              echo "KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: 编译电视版与手机版
+        run: |
+          set -e
+          sed -i 's/\r$//' gradlew && chmod +x gradlew
+          VERSION_ARG=""
+          if [ -n "${{ inputs.version_name }}" ]; then
+            VERSION_ARG="-PversionName=${{ inputs.version_name }}"
+          fi
+          ./gradlew --no-daemon :app:testTvLiteDebugUnitTest :app:assembleTvLiteRelease :app:assemblePhoneLiteRelease :app:assembleElderLiteRelease $VERSION_ARG
+
+      - name: 整理产物为 tv / mobile
+        run: |
+          set -e
+          mkdir -p dist
+          cp app/build/outputs/apk/tvLite/release/app-tv-lite-release.apk dist/tv.apk
+          cp app/build/outputs/apk/phoneLite/release/app-phone-lite-release.apk dist/mobile.apk
+          cp app/build/outputs/apk/elderLite/release/app-elder-lite-release.apk dist/elder.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/tv.apk | head -3
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/mobile.apk | head -3
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/elder.apk | head -3
+          ls -lh dist
+          {
+            echo "### 本次产物"
+            echo ""
+            echo "| 包 | 文件 | 大小 |"
+            echo "| --- | --- | --- |"
+            for f in dist/*.apk; do
+              echo "| $(basename "$f" .apk) | $(basename "$f") | $(du -h "$f" | cut -f1) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传电视版
+        uses: actions/upload-artifact@v7
+        with:
+          name: tv
+          path: dist/tv.apk
+          if-no-files-found: error
+
+      - name: 上传老人专用版
+        uses: actions/upload-artifact@v7
+        with:
+          name: elder
+          path: dist/elder.apk
+          if-no-files-found: error
+
+      - name: 上传手机版
+        uses: actions/upload-artifact@v7
+        with:
+          name: mobile
+          path: dist/mobile.apk
+          if-no-files-found: error
+
+      - name: 打 tag 时同时发 Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/tv.apk dist/mobile.apk dist/elder.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "${GITHUB_REF_NAME}" \
+            --notes "电视版 tv.apk / 手机版 mobile.apk / 老人专用版 elder.apk" \
+            || gh release upload "${GITHUB_REF_NAME}" dist/tv.apk dist/mobile.apk dist/elder.apk --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: 更新 apk 目录并推送
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -e
+          # 清掉旧包，只保留最新三个固定文件名
+          rm -f apk/*.apk
+          cp dist/tv.apk apk/tv.apk
+          cp dist/mobile.apk apk/mobile.apk
+          cp dist/elder.apk apk/elder.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add apk/
+          if git diff --cached --quiet; then
+            echo "apk 目录无变化，跳过推送"
+            exit 0
+          fi
+          git commit --allow-empty-message -m ""
+          git push origin main
+

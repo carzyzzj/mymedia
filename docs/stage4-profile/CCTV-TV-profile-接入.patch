@@ -1,0 +1,946 @@
+diff --git a/app/src/main/assets/profile.json b/app/src/main/assets/profile.json
+new file mode 100644
+index 0000000..746a7e1
+--- /dev/null
++++ b/app/src/main/assets/profile.json
+@@ -0,0 +1,207 @@
++{
++  "schemaVersion": 1,
++  "generatedAt": "2026-12-04T19:53:17.043Z",
++  "url": "https://www.yangshipin.cn/tv/home?pid=600001811",
++  "site": "yangshipin",
++  "health": {
++    "verdict": "HEALTHY",
++    "score": 100
++  },
++  "component": {
++    "name": "TVA",
++    "detection": "bfs-from-vue-root",
++    "predicate": {
++      "hasAnyKey": [
++        "tabA",
++        "tabB"
++      ],
++      "fallbackArrayCandidates": [
++        "tabA",
++        "tabB",
++        "currentJiemu",
++        "jiemudanInfo"
++      ]
++    }
++  },
++  "channels": {
++    "groups": [
++      {
++        "key": "tabA",
++        "label": "CCTV",
++        "count": 40,
++        "confidence": 1
++      },
++      {
++        "key": "tabB",
++        "label": "卫视",
++        "count": 24,
++        "confidence": 1
++      }
++    ],
++    "fields": {
++      "pid": "pid",
++      "name": "channelName",
++      "logo": "tvLogo",
++      "streamId": "streamId",
++      "vip": "isVip",
++      "free": "isLimitedFree",
++      "rights": "viewRights",
++      "payType": "payType"
++    },
++    "fieldCoverage": {
++      "pid": {
++        "present": 64,
++        "total": 64,
++        "ratio": 100
++      },
++      "channelName": {
++        "present": 64,
++        "total": 64,
++        "ratio": 100
++      },
++      "tvLogo": {
++        "present": 64,
++        "total": 64,
++        "ratio": 100
++      },
++      "streamId": {
++        "present": 64,
++        "total": 64,
++        "ratio": 100
++      },
++      "isVip": {
++        "present": 13,
++        "total": 64,
++        "ratio": 20
++      },
++      "isLimitedFree": {
++        "present": 3,
++        "total": 64,
++        "ratio": 5
++      },
++      "viewRights": {
++        "present": 64,
++        "total": 64,
++        "ratio": 100
++      },
++      "payType": {
++        "present": 64,
++        "total": 64,
++        "ratio": 100
++      }
++    }
++  },
++  "actions": {
++    "changeChannel": {
++      "method": "changeTV",
++      "confidence": 1,
++      "reason": "原名精确匹配",
++      "alternatives": []
++    },
++    "replay": {
++      "method": "init",
++      "confidence": 1,
++      "reason": "原名精确匹配"
++    },
++    "setTvConfig": {
++      "method": "setTvConfig",
++      "confidence": 1,
++      "reason": "原名精确匹配"
++    }
++  },
++  "player": {
++    "videoIdPrefix": "myvideo",
++    "videoIdRegex": "^myvideo(\\d+)$",
++    "quality": {
++      "available": true,
++      "path": "player.myPoster.$refs.controlBar",
++      "listKey": "qualityList",
++      "fields": {
++        "fn": "fn",
++        "cname": "cname",
++        "name": "name"
++      },
++      "activeKey": "activeFn",
++      "setter": {
++        "method": "setQuality",
++        "confidence": 1,
++        "reason": "原名精确匹配"
++      },
++      "options": [
++        {
++          "fn": "fhd",
++          "label": "1080P"
++        },
++        {
++          "fn": "shd",
++          "label": "720P"
++        },
++        {
++          "fn": "hd",
++          "label": "540P"
++        }
++      ]
++    }
++  },
++  "stream": {
++    "directM3u8": true,
++    "source": "qualityList[].url",
++    "host": "hlslive-tx-cdn.ysp.cctv.cn",
++    "signed": true,
++    "paramNames": [
++      "from",
++      "svrtime",
++      "pid",
++      "cdn",
++      "revoi"
++    ],
++    "note": "可直接取流：先读 qualityList 拿 url，再交给本地播放器；url 带时效签名，不可缓存复用"
++  },
++  "epg": {
++    "available": true,
++    "path": "jiemudanInfo",
++    "statusKey": "sta",
++    "statusMap": {
++      "played": 1,
++      "live": 2,
++      "upcoming": 3
++    },
++    "count": 34
++  },
++  "risks": {
++    "loginWall": false,
++    "captcha": false
++  },
++  "confidence": {
++    "overall": 0.98,
++    "needsReview": [
++      "取流地址带时效签名，需每次从页面现取，不能落盘缓存"
++    ]
++  },
++  "fingerprint": {
++    "componentName": "TVA",
++    "groupKeys": [
++      "tabA",
++      "tabB"
++    ],
++    "groupCounts": [
++      40,
++      24
++    ],
++    "fieldKeys": [
++      "free",
++      "logo",
++      "name",
++      "payType",
++      "pid",
++      "rights",
++      "streamId",
++      "vip"
++    ],
++    "videoIdPrefix": "myvideo",
++    "qualityOptionCount": 3,
++    "qualitySetter": "setQuality",
++    "streamDirectM3u8": true,
++    "epgCountBucket": "non-empty"
++  }
++}
+\ No newline at end of file
+diff --git a/app/src/main/java/com/cctv/tv/MainActivity.kt b/app/src/main/java/com/cctv/tv/MainActivity.kt
+index c97297b..3883814 100644
+--- a/app/src/main/java/com/cctv/tv/MainActivity.kt
++++ b/app/src/main/java/com/cctv/tv/MainActivity.kt
+@@ -14,6 +14,7 @@ import androidx.core.view.WindowInsetsCompat
+ import androidx.core.view.WindowInsetsControllerCompat
+ import androidx.recyclerview.widget.LinearLayoutManager
+ import coil.load
++import com.cctv.tv.data.BridgeProfileStore
+ import com.cctv.tv.data.YangshipinChannelParser
+ import com.cctv.tv.databinding.ActivityMainBinding
+ import com.cctv.tv.model.ChannelCategory
+@@ -66,6 +67,8 @@ class MainActivity : AppCompatActivity() {
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
++        // 页面结构适配参数必须在任何注入之前就绪：远端缓存 > assets > 内置默认值
++        BridgeProfileStore.init(applicationContext)
+         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+         binding = ActivityMainBinding.inflate(layoutInflater)
+         setContentView(binding.root)
+@@ -76,6 +79,13 @@ class MainActivity : AppCompatActivity() {
+         setupQualityMenu()
+         setupControls()
+         startAppWithYangshipinCctv13()
++
++        // 可选：后台拉取最新 profile，失败静默保持当前值
++        if (BridgeProfileStore.isRemoteEnabled()) {
++            Thread {
++                BridgeProfileStore.refreshFromRemote(applicationContext)
++            }.apply { isDaemon = true }.start()
++        }
+     }
+ 
+     override fun onWindowFocusChanged(hasFocus: Boolean) {
+diff --git a/app/src/main/java/com/cctv/tv/data/BridgeProfile.kt b/app/src/main/java/com/cctv/tv/data/BridgeProfile.kt
+new file mode 100644
+index 0000000..fb7c2f0
+--- /dev/null
++++ b/app/src/main/java/com/cctv/tv/data/BridgeProfile.kt
+@@ -0,0 +1,178 @@
++package com.cctv.tv.data
++
++import org.json.JSONArray
++import org.json.JSONObject
++
++/**
++ * 央视频页面结构的适配参数（由 ysp-probe 探测工具生成）。
++ *
++ * 设计原则：**只描述结构，不描述操作**。
++ * 所有字段默认值等于当前（2026-12）页面实测结果，因此即使 assets 里的 profile 丢失，
++ * App 仍按原逻辑工作 —— 这是刻意的兜底设计。
++ *
++ * 生成方：ysp-probe `node src/index.js` → `out/profile.json`
++ */
++data class BridgeProfile(
++    val schemaVersion: Int = SCHEMA_VERSION,
++    val componentName: String? = "TVA",
++    /** 频道容器键名，[0] = CCTV，[1] = 卫视 */
++    val groups: List<String> = listOf("tabA", "tabB"),
++    val fieldPid: String = "pid",
++    val fieldName: String = "channelName",
++    val fieldLogo: String = "tvLogo",
++    val fieldStreamId: String = "streamId",
++    val fieldVip: String = "isVip",
++    val fieldLimitedFree: String = "isLimitedFree",
++    val changeChannelMethod: String = "changeTV",
++    val replayMethod: String = "init",
++    val videoIdPrefix: String = "myvideo",
++    /** 播放器在 vm.$refs 下的名字 */
++    val playerRef: String = "player",
++    val posterField: String = "myPoster",
++    val controlBarRef: String = "controlBar",
++    val qualityListKey: String = "qualityList",
++    val qualityFnKey: String = "fn",
++    val qualityNameKey: String = "name",
++    val qualityCnameKey: String = "cname",
++    val qualityUrlKey: String = "url",
++    /** 当前档位可能挂在多个键上，按顺序取第一个非空 */
++    val qualityActiveKeys: List<String> = listOf("qualityNum", "activeFn"),
++    val qualitySetter: String = "setQuality",
++    val epgPath: String = "jiemudanInfo",
++    val epgStatusKey: String = "sta",
++    val epgTitleKey: String = "name",
++    val epgStartKey: String = "startTime",
++    /** qualityList[].url 是否直接是 m3u8（可绕开网页播放器自行播放） */
++    val directM3u8: Boolean = true,
++    val generatedAt: String = "",
++    val source: String = SOURCE_BUILTIN,
++) {
++    /** 生成注入 JS 用的紧凑字面量（短键名，减少注入体积） */
++    fun toJsLiteral(): String {
++        val o = JSONObject()
++            .put("sv", schemaVersion)
++            .put("groups", JSONArray(groups))
++            .put(
++                "f",
++                JSONObject()
++                    .put("pid", fieldPid)
++                    .put("name", fieldName)
++                    .put("logo", fieldLogo)
++                    .put("streamId", fieldStreamId)
++                    .put("vip", fieldVip)
++                    .put("limitedFree", fieldLimitedFree),
++            )
++            .put(
++                "act",
++                JSONObject()
++                    .put("change", changeChannelMethod)
++                    .put("replay", replayMethod),
++            )
++            .put("vid", videoIdPrefix)
++            .put(
++                "q",
++                JSONObject()
++                    .put("playerRef", playerRef)
++                    .put("poster", posterField)
++                    .put("bar", controlBarRef)
++                    .put("list", qualityListKey)
++                    .put("fn", qualityFnKey)
++                    .put("name", qualityNameKey)
++                    .put("cname", qualityCnameKey)
++                    .put("url", qualityUrlKey)
++                    .put("active", JSONArray(qualityActiveKeys))
++                    .put("setter", qualitySetter),
++            )
++            .put(
++                "epg",
++                JSONObject()
++                    .put("path", epgPath)
++                    .put("status", epgStatusKey)
++                    .put("title", epgTitleKey)
++                    .put("start", epgStartKey),
++            )
++            .put("directM3u8", directM3u8)
++        return o.toString()
++    }
++
++    companion object {
++        const val SCHEMA_VERSION = 1
++        const val SOURCE_BUILTIN = "builtin"
++        const val SOURCE_ASSET = "asset"
++        const val SOURCE_CACHE = "cache"
++        const val SOURCE_REMOTE = "remote"
++
++        /** 全部取默认值 —— 等价于当前硬编码逻辑 */
++        val DEFAULT = BridgeProfile()
++
++        /**
++         * 解析 ysp-probe 产出的 profile.json。
++         * 结构不合法的字段一律回落默认值，不抛异常 —— 宁可少适配，也不能启动失败。
++         */
++        fun parse(json: String, source: String = SOURCE_REMOTE): BridgeProfile? {
++            return try {
++                val o = JSONObject(json)
++                val sv = o.optInt("schemaVersion", 0)
++                if (sv != SCHEMA_VERSION) return null
++
++                val channels = o.optJSONObject("channels")
++                val groupsArr = channels?.optJSONArray("groups")
++                val groups = buildList {
++                    if (groupsArr != null) {
++                        for (i in 0 until groupsArr.length()) {
++                            val k = groupsArr.optJSONObject(i)?.optString("key").orEmpty()
++                            if (k.isNotEmpty()) add(k)
++                        }
++                    }
++                }.ifEmpty { DEFAULT.groups }
++
++                val f = channels?.optJSONObject("fields")
++                val actions = o.optJSONObject("actions")
++                val player = o.optJSONObject("player")
++                val quality = player?.optJSONObject("quality")
++                val qFields = quality?.optJSONObject("fields")
++                val epg = o.optJSONObject("epg")
++                val stream = o.optJSONObject("stream")
++
++                val activeKey = quality?.optString("activeKey").orEmpty()
++                val activeKeys = buildList {
++                    if (activeKey.isNotEmpty()) add(activeKey)
++                    // 保留原逻辑使用的键，作为第二候选
++                    DEFAULT.qualityActiveKeys.forEach { if (it != activeKey) add(it) }
++                }
++
++                BridgeProfile(
++                    schemaVersion = sv,
++                    componentName = o.optJSONObject("component")?.optString("name")?.ifEmpty { null },
++                    groups = groups,
++                    fieldPid = f?.optString("pid").orEmpty().ifEmpty { DEFAULT.fieldPid },
++                    fieldName = f?.optString("name").orEmpty().ifEmpty { DEFAULT.fieldName },
++                    fieldLogo = f?.optString("logo").orEmpty().ifEmpty { DEFAULT.fieldLogo },
++                    fieldStreamId = f?.optString("streamId").orEmpty().ifEmpty { DEFAULT.fieldStreamId },
++                    fieldVip = f?.optString("vip").orEmpty().ifEmpty { DEFAULT.fieldVip },
++                    fieldLimitedFree = f?.optString("free").orEmpty().ifEmpty { DEFAULT.fieldLimitedFree },
++                    changeChannelMethod = actions?.optJSONObject("changeChannel")?.optString("method")
++                        ?.ifEmpty { null } ?: DEFAULT.changeChannelMethod,
++                    replayMethod = actions?.optJSONObject("replay")?.optString("method")
++                        ?.ifEmpty { null } ?: DEFAULT.replayMethod,
++                    videoIdPrefix = player?.optString("videoIdPrefix").orEmpty().ifEmpty { DEFAULT.videoIdPrefix },
++                    qualityListKey = quality?.optString("listKey").orEmpty().ifEmpty { DEFAULT.qualityListKey },
++                    qualityFnKey = qFields?.optString("fn").orEmpty().ifEmpty { DEFAULT.qualityFnKey },
++                    qualityNameKey = qFields?.optString("name").orEmpty().ifEmpty { DEFAULT.qualityNameKey },
++                    qualityCnameKey = qFields?.optString("cname").orEmpty().ifEmpty { DEFAULT.qualityCnameKey },
++                    qualityUrlKey = qFields?.optString("url").orEmpty().ifEmpty { DEFAULT.qualityUrlKey },
++                    qualityActiveKeys = activeKeys,
++                    qualitySetter = quality?.optJSONObject("setter")?.optString("method")
++                        ?.ifEmpty { null } ?: DEFAULT.qualitySetter,
++                    epgPath = epg?.optString("path").orEmpty().ifEmpty { DEFAULT.epgPath },
++                    epgStatusKey = epg?.optString("statusKey").orEmpty().ifEmpty { DEFAULT.epgStatusKey },
++                    directM3u8 = stream?.optBoolean("directM3u8") ?: DEFAULT.directM3u8,
++                    generatedAt = o.optString("generatedAt"),
++                    source = source,
++                )
++            } catch (e: Exception) {
++                null
++            }
++        }
++    }
++}
+\ No newline at end of file
+diff --git a/app/src/main/java/com/cctv/tv/data/BridgeProfileStore.kt b/app/src/main/java/com/cctv/tv/data/BridgeProfileStore.kt
+new file mode 100644
+index 0000000..467764f
+--- /dev/null
++++ b/app/src/main/java/com/cctv/tv/data/BridgeProfileStore.kt
+@@ -0,0 +1,162 @@
++package com.cctv.tv.data
++
++import android.content.Context
++import android.util.Log
++import org.json.JSONObject
++import java.io.File
++import java.net.HttpURLConnection
++import java.net.URL
++import java.security.MessageDigest
++
++/**
++ * profile 的加载与热更新。
++ *
++ * 优先级：**远端缓存 > APK 内置 assets > 代码默认值**
++ * 任何一步失败都静默降级，绝不让启动失败。
++ *
++ * 远端热更新默认关闭（[REMOTE_URL] 为空）。开启前请先看 README 的安全说明：
++ * profile 决定注入脚本访问哪些属性名，属于可信输入，生产环境必须加签名校验。
++ */
++object BridgeProfileStore {
++
++    private const val TAG = "BridgeProfile"
++
++    /** APK 内置的默认 profile（由 ysp-probe 生成后放进 assets） */
++    private const val ASSET_NAME = "profile.json"
++
++    /** 远端更新后的本地缓存文件名 */
++    private const val CACHE_NAME = "bridge_profile.json"
++
++    /**
++     * 远端 profile 地址。留空 = 不启用远端更新。
++     * 建议放在自己的静态托管上，配合 [EXPECTED_SHA256] 做完整性校验。
++     */
++    private const val REMOTE_URL = ""
++
++    /** 远端 profile 的 sha256（小写十六进制）。留空 = 不校验。 */
++    private const val EXPECTED_SHA256 = ""
++
++    private const val CONNECT_TIMEOUT_MS = 8_000
++    private const val READ_TIMEOUT_MS = 10_000
++
++    @Volatile
++    private var current: BridgeProfile = BridgeProfile.DEFAULT
++
++    fun current(): BridgeProfile = current
++
++    /** 是否配置了远端地址；没配就不必起线程 */
++    fun isRemoteEnabled(): Boolean = REMOTE_URL.isNotBlank()
++
++    /** 返回当前 profile 的 JS 字面量，供注入脚本使用 */
++    fun currentJsLiteral(): String = current.toJsLiteral()
++
++    /**
++     * 启动时调用一次。极快（读一个几 KB 的文件），可以放在 onCreate 主线程。
++     *
++     * 顺序：远端缓存 → assets → 默认值
++     */
++    fun init(context: Context) {
++        val app = context.applicationContext
++
++        // 1) 远端更新留下的缓存
++        val cache = File(app.filesDir, CACHE_NAME)
++        if (cache.exists()) {
++            val parsed = runCatching {
++                BridgeProfile.parse(cache.readText(), BridgeProfile.SOURCE_CACHE)
++            }.getOrNull()
++            if (parsed != null) {
++                current = parsed
++                Log.i(TAG, "loaded cache profile v${parsed.schemaVersion} at ${parsed.generatedAt}")
++                return
++            }
++            // 缓存坏了就删掉，继续往下走
++            runCatching { cache.delete() }
++        }
++
++        // 2) APK 内置
++        val asset = runCatching {
++            BridgeProfile.parse(
++                app.assets.open(ASSET_NAME).bufferedReader().use { it.readText() },
++                BridgeProfile.SOURCE_ASSET,
++            )
++        }.getOrNull()
++        if (asset != null) {
++            current = asset
++            Log.i(TAG, "loaded asset profile v${asset.schemaVersion} at ${asset.generatedAt}")
++            return
++        }
++
++        // 3) 默认值
++        current = BridgeProfile.DEFAULT
++        Log.w(TAG, "no usable profile, falling back to built-in defaults")
++    }
++
++    /**
++     * 后台拉取远端 profile。启用前把 [REMOTE_URL] 填上。
++     *
++     * 校验：sha256（可选）+ schemaVersion + 结构可解析。
++     * 任何一项不通过都保持原样，不会把 App 弄坏。
++     */
++    fun refreshFromRemote(context: Context): Boolean {
++        if (REMOTE_URL.isBlank()) return false
++        val app = context.applicationContext
++
++        val body = runCatching { httpGet(REMOTE_URL) }.getOrNull() ?: run {
++            Log.w(TAG, "remote fetch failed")
++            return false
++        }
++
++        if (EXPECTED_SHA256.isNotBlank()) {
++            val actual = sha256(body)
++            if (!actual.equals(EXPECTED_SHA256, ignoreCase = true)) {
++                Log.w(TAG, "remote profile sha256 mismatch, ignored")
++                return false
++            }
++        }
++
++        val parsed = BridgeProfile.parse(body, BridgeProfile.SOURCE_REMOTE) ?: run {
++            Log.w(TAG, "remote profile not parseable, ignored")
++            return false
++        }
++
++        runCatching {
++            File(app.filesDir, CACHE_NAME).writeText(body)
++        }.onFailure { Log.w(TAG, "cache write failed: ${it.message}") }
++
++        current = parsed
++        Log.i(TAG, "remote profile applied v${parsed.schemaVersion} at ${parsed.generatedAt}")
++        return true
++    }
++
++    /** 仅调试用：强制回到内置/默认 */
++    fun reset(context: Context) {
++        runCatching { File(context.applicationContext.filesDir, CACHE_NAME).delete() }
++        current = BridgeProfile.DEFAULT
++        init(context)
++    }
++
++    private fun httpGet(url: String): String {
++        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
++            requestMethod = "GET"
++            connectTimeout = CONNECT_TIMEOUT_MS
++            readTimeout = READ_TIMEOUT_MS
++            setRequestProperty("Accept", "application/json")
++        }
++        try {
++            if (conn.responseCode !in 200..299) {
++                throw IllegalStateException("http ${conn.responseCode}")
++            }
++            val text = conn.inputStream.bufferedReader().use { it.readText() }
++            // 结构合法性粗检：必须是 JSON 对象且带 schemaVersion
++            JSONObject(text).optInt("schemaVersion", 0)
++            return text
++        } finally {
++            conn.disconnect()
++        }
++    }
++
++    private fun sha256(text: String): String {
++        val bytes = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
++        return bytes.joinToString("") { "%02x".format(it) }
++    }
++}
+\ No newline at end of file
+diff --git a/app/src/main/java/com/cctv/tv/player/YangshipinBridgeScripts.kt b/app/src/main/java/com/cctv/tv/player/YangshipinBridgeScripts.kt
+index 2a22405..7f3a094 100644
+--- a/app/src/main/java/com/cctv/tv/player/YangshipinBridgeScripts.kt
++++ b/app/src/main/java/com/cctv/tv/player/YangshipinBridgeScripts.kt
+@@ -1,5 +1,6 @@
+ package com.cctv.tv.player
+ 
++import com.cctv.tv.data.BridgeProfileStore
+ import com.cctv.tv.model.ChannelCategory
+ import com.cctv.tv.model.QualityOption
+ import com.cctv.tv.model.TvChannel
+@@ -25,8 +26,13 @@ object YangshipinBridgeScripts {
+     ): String {
+         val prefFnJson = JSONObject.quote(preferredFn)
+         val prefLabelJson = JSONObject.quote(preferredLabel)
++        // 页面结构适配参数：容器键名、字段名、动作方法名全部从这里取，
++        // 站点改版时只需更新 profile，不必重新发版。
++        val profileJs = BridgeProfileStore.currentJsLiteral()
+         return """
+             (function() {
++                var P = window.__yspProfile || $profileJs;
++                window.__yspProfile = P;
+                 window.__yspGen = $generation;
+                 if (typeof window.__yspSwitchAt === 'undefined') window.__yspSwitchAt = 0;
+                 if (typeof window.__yspPrevSrc === 'undefined') window.__yspPrevSrc = '';
+@@ -76,7 +82,7 @@ object YangshipinBridgeScripts {
+                         '  width: 100vw !important; height: 100vh !important;',
+                         '  background: #000 !important; margin: 0 !important; padding: 0 !important;',
+                         '}',
+-                        '.tv-main-con-l-vid video, video[id^="myvideo"] {',
++                        '.tv-main-con-l-vid video, video[id^="' + P.vid + '"] {',
+                         '  position: fixed !important; top: 0 !important; left: 0 !important;',
+                         '  width: 100vw !important; height: 100vh !important;',
+                         '  max-width: none !important; max-height: none !important;',
+@@ -87,18 +93,42 @@ object YangshipinBridgeScripts {
+                     (document.head || document.documentElement).appendChild(style);
+                 }
+ 
++                /**
++                 * 从任意 __vue__ 节点回溯到根实例，再对组件树做 BFS，
++                 * 找到持有频道数组（P.groups）的实例。
++                 *
++                 * 为什么不顺着 parentElement 往上找：实测该实例挂在根组件的
++                 * 子分支上（组件名 TVA），DOM 上溯根本走不到。旧实现因此在
++                 * 页面结构正常时也会返回 null。
++                 */
+                 window.__yspFindTvVm = function() {
+-                    var roots = [document.querySelector('.tv'), document.querySelector('.tv-main-con-r')];
+-                    for (var r = 0; r < roots.length; r++) {
+-                        var node = roots[r];
+-                        while (node) {
+-                            var vm = node.__vue__;
+-                            if (vm && Array.isArray(vm.tabA) && Array.isArray(vm.tabB)) {
+-                                return vm;
++                    try {
++                        var roots = [];
++                        var nodes = document.querySelectorAll('*');
++                        for (var i = 0; i < nodes.length; i++) {
++                            var inst = nodes[i].__vue__;
++                            if (!inst) continue;
++                            var r = inst;
++                            var guard = 0;
++                            while (r.${'$'}root && r.${'$'}root !== r && guard++ < 50) r = r.${'$'}root;
++                            if (roots.indexOf(r) === -1) roots.push(r);
++                        }
++                        for (var ri = 0; ri < roots.length; ri++) {
++                            var queue = [roots[ri]];
++                            var scanned = 0;
++                            while (queue.length && scanned < 4000) {
++                                var v = queue.shift();
++                                scanned++;
++                                if (!v) continue;
++                                for (var k = 0; k < P.groups.length; k++) {
++                                    if (Array.isArray(v[P.groups[k]])) return v;
++                                }
++                                if (v.${'$'}children) {
++                                    for (var c = 0; c < v.${'$'}children.length; c++) queue.push(v.${'$'}children[c]);
++                                }
+                             }
+-                            node = node.parentElement;
+                         }
+-                    }
++                    } catch (e) {}
+                     return null;
+                 };
+ 
+@@ -123,20 +153,22 @@ object YangshipinBridgeScripts {
+                         var cctv = [];
+                         var weishi = [];
+ 
+-                        if (vm && ((vm.tabA && vm.tabA.length) || (vm.tabB && vm.tabB.length))) {
++                        if (vm && vm[P.groups[0]] || (vm && vm[P.groups[1]])) {
++                            var gA = (vm && Array.isArray(vm[P.groups[0]])) ? vm[P.groups[0]] : [];
++                            var gB = (vm && Array.isArray(vm[P.groups[1]])) ? vm[P.groups[1]] : [];
+                             var mapVmItem = function(item, idx) {
+                                 return {
+-                                    pid: String(item.pid || ''),
+-                                    name: String(item.channelName || ''),
+-                                    logo: String(item.tvLogo || ''),
+-                                    streamId: String(item.streamId || ''),
+-                                    isVip: !!item.isVip,
+-                                    isLimitedFree: !!item.isLimitedFree,
++                                    pid: String(item[P.f.pid] || ''),
++                                    name: String(item[P.f.name] || ''),
++                                    logo: String(item[P.f.logo] || ''),
++                                    streamId: String(item[P.f.streamId] || ''),
++                                    isVip: !!item[P.f.vip],
++                                    isLimitedFree: !!item[P.f.limitedFree],
+                                     domIndex: idx
+                                 };
+                             };
+-                            cctv = (vm.tabA || []).map(mapVmItem);
+-                            weishi = (vm.tabB || []).map(mapVmItem);
++                            cctv = gA.map(mapVmItem);
++                            weishi = gB.map(mapVmItem);
+                         } else {
+                             var parseDomList = function(sel) {
+                                 var nodes = document.querySelectorAll(sel);
+@@ -179,16 +211,17 @@ object YangshipinBridgeScripts {
+                         if (!bridge || !bridge.onNowPlaying) return;
+                         var vm = window.__yspFindTvVm();
+                         if (!vm || !vm.tvIndex) return;
+-                        var pid = String(vm.tvIndex.pid || '');
++                        var pid = String(vm.tvIndex[P.f.pid] || '');
+                         if (!pid) return;
+                         var title = String(vm.nowPlayItem || '').trim();
+                         var startTime = '';
+-                        if (Array.isArray(vm.jiemudanInfo)) {
+-                            for (var i = 0; i < vm.jiemudanInfo.length; i++) {
+-                                if (String(vm.jiemudanInfo[i].sta) === '2') {
+-                                    startTime = String(vm.jiemudanInfo[i].startTime || '').trim();
+-                                    if (!title && vm.jiemudanInfo[i].name) {
+-                                        title = String(vm.jiemudanInfo[i].name).trim();
++                        var epgList = vm[P.epg.path];
++                        if (Array.isArray(epgList)) {
++                            for (var i = 0; i < epgList.length; i++) {
++                                if (String(epgList[i][P.epg.status]) === '2') {
++                                    startTime = String(epgList[i][P.epg.start] || '').trim();
++                                    if (!title && epgList[i][P.epg.title]) {
++                                        title = String(epgList[i][P.epg.title]).trim();
+                                     }
+                                     break;
+                                 }
+@@ -198,7 +231,7 @@ object YangshipinBridgeScripts {
+                             var domTitle = document.querySelector('.tv-zhan-title');
+                             if (domTitle) title = (domTitle.textContent || '').trim();
+                         }
+-                        if (!title || title === String(vm.tvIndex.channelName || '').trim()) return;
++                        if (!title || title === String(vm.tvIndex[P.f.name] || '').trim()) return;
+                         var formatted = startTime ? (startTime + '  ' + title) : title;
+                         var key = pid + '|' + formatted;
+                         if (window.__yspLastEpgKey === key) return;
+@@ -263,13 +296,13 @@ object YangshipinBridgeScripts {
+                     if (!Array.isArray(list) || list.length === 0) return null;
+                     if (window.__yspPreferredFn) {
+                         for (var a = 0; a < list.length; a++) {
+-                            if (String(list[a].fn) === window.__yspPreferredFn) return list[a];
++                            if (String(list[a][P.q.fn]) === window.__yspPreferredFn) return list[a];
+                         }
+                     }
+                     if (window.__yspPreferredLabel) {
+                         var wantUpper = String(window.__yspPreferredLabel).trim().toUpperCase();
+                         for (var b = 0; b < list.length; b++) {
+-                            var full = (String(list[b].cname || '') + ' ' + String(list[b].name || '')).trim().toUpperCase();
++                            var full = (String(list[b][P.q.cname] || '') + ' ' + String(list[b][P.q.name] || '')).trim().toUpperCase();
+                             if (full === wantUpper) return list[b];
+                         }
+                     }
+@@ -312,29 +345,36 @@ object YangshipinBridgeScripts {
+                             };
+                         }
+ 
+-                        var controlBar = player.myPoster && player.myPoster.${'$'}refs
+-                            ? player.myPoster.${'$'}refs.controlBar
++                        var poster = player[P.q.poster];
++                        var controlBar = poster && poster.${'$'}refs
++                            ? poster.${'$'}refs[P.q.bar]
+                             : null;
+-                        var qList = (controlBar && Array.isArray(controlBar.qualityList) && controlBar.qualityList.length > 0)
+-                            ? controlBar.qualityList
++                        var qList = (controlBar && Array.isArray(controlBar[P.q.list]) && controlBar[P.q.list].length > 0)
++                            ? controlBar[P.q.list]
+                             : (player.videoInfo && Array.isArray(player.videoInfo.definition) ? player.videoInfo.definition : null);
+                         if (!qList || qList.length === 0) return false;
+ 
+-                        var activeFn = String((controlBar && controlBar.qualityNum) || player.currDef || '');
++                        var activeRaw = '';
++                        if (controlBar) {
++                            for (var ak = 0; ak < P.q.active.length; ak++) {
++                                if (controlBar[P.q.active[ak]]) { activeRaw = controlBar[P.q.active[ak]]; break; }
++                            }
++                        }
++                        var activeFn = String(activeRaw || player.currDef || '');
+                         var target = findTargetQualityItem(qList);
+-                        if (target && target.fn) {
++                        if (target && target[P.q.fn]) {
+                             if (!window.__yspPreferredFn) {
+-                                window.__yspPreferredFn = String(target.fn);
++                                window.__yspPreferredFn = String(target[P.q.fn]);
+                             }
+-                            var curPid = String((vm.tvIndex && vm.tvIndex.pid) || '');
+-                            var switchKey = curPid + ':' + target.fn;
++                            var curPid = String((vm.tvIndex && vm.tvIndex[P.f.pid]) || '');
++                            var switchKey = curPid + ':' + target[P.q.fn];
+ 
+-                            if (activeFn && activeFn !== String(target.fn) && window.__yspQualitySwitchedKey !== switchKey) {
++                            if (activeFn && activeFn !== String(target[P.q.fn]) && window.__yspQualitySwitchedKey !== switchKey) {
+                                 window.__yspQualitySwitchedKey = switchKey;
+-                                window.__yspPendingQualityFn = String(target.fn);
++                                window.__yspPendingQualityFn = String(target[P.q.fn]);
+                                 window.__yspPendingQualityAt = Date.now();
+-                                if (controlBar && typeof controlBar.setQuality === 'function') {
+-                                    controlBar.setQuality(target);
++                                if (controlBar && typeof controlBar[P.q.setter] === 'function') {
++                                    controlBar[P.q.setter](target);
+                                 } else if (typeof player.onChangeQuality === 'function') {
+                                     player.onChangeQuality(target);
+                                 }
+@@ -349,8 +389,8 @@ object YangshipinBridgeScripts {
+                         var serialized = [];
+                         var activeLabel = '';
+                         for (var m = 0; m < qList.length; m++) {
+-                            var fnStr = String(qList[m].fn || '').trim();
+-                            var lbl = (String(qList[m].cname || '') + ' ' + String(qList[m].name || '')).trim();
++                            var fnStr = String(qList[m][P.q.fn] || '').trim();
++                            var lbl = (String(qList[m][P.q.cname] || '') + ' ' + String(qList[m][P.q.name] || '')).trim();
+                             if (!fnStr || !lbl) continue;
+                             serialized.push({ fn: fnStr, label: lbl });
+                             if (fnStr === activeFn) activeLabel = lbl;
+@@ -375,7 +415,7 @@ object YangshipinBridgeScripts {
+                     if (checkPlayerRetryError()) return;
+ 
+                     var video = document.querySelector('.tv-main-con-l-vid video')
+-                        || document.querySelector('video[id^="myvideo"]')
++                        || document.querySelector('video[id^="' + P.vid + '"]')
+                         || document.querySelector('video');
+                     if (!video) return;
+ 
+@@ -391,7 +431,7 @@ object YangshipinBridgeScripts {
+                     var curSrc = video.currentSrc || video.src || '';
+                     var elapsed = Date.now() - (window.__yspSwitchAt || 0);
+                     var matchesNewChannel = (window.__yspSwitchAt === 0)
+-                        || (window.__yspExpectedStreamId && video.id === ('myvideo' + window.__yspExpectedStreamId))
++                        || (window.__yspExpectedStreamId && video.id === (P.vid + window.__yspExpectedStreamId))
+                         || (curSrc && curSrc !== window.__yspPrevSrc && elapsed >= 450)
+                         || (elapsed >= 2400);
+ 
+@@ -452,6 +492,7 @@ object YangshipinBridgeScripts {
+         val categoryKey = if (channel.category == ChannelCategory.WEISHI) "WEISHI" else "CCTV"
+         val pidJson = JSONObject.quote(channel.pid)
+         val streamIdJson = JSONObject.quote(channel.streamId.orEmpty())
++        val profileJs = BridgeProfileStore.currentJsLiteral()
+         val bridgeCallback = if (notifyViaBridge) {
+             """
+                 try {
+@@ -467,6 +508,8 @@ object YangshipinBridgeScripts {
+ 
+         return """
+             (function() {
++                var P = window.__yspProfile || $profileJs;
++                window.__yspProfile = P;
+                 window.__yspGen = $generation;
+                 window.__yspSwitchAt = Date.now();
+                 window.__yspExpectedPid = $pidJson;
+@@ -482,23 +525,24 @@ object YangshipinBridgeScripts {
+                 var switched = false;
+                 try {
+                     var vm = window.__yspFindTvVm ? window.__yspFindTvVm() : null;
+-                    if (vm && Array.isArray(vm.tabA) && Array.isArray(vm.tabB)) {
+-                        var list = ('$categoryKey' === 'WEISHI') ? vm.tabB : vm.tabA;
++                    if (vm) {
++                        var groupKey = ('$categoryKey' === 'WEISHI') ? P.groups[1] : P.groups[0];
++                        var list = Array.isArray(vm[groupKey]) ? vm[groupKey] : [];
+                         var target = null;
+                         if ($pidJson) {
+                             for (var i = 0; i < list.length; i++) {
+-                                if (String(list[i].pid) === $pidJson) { target = list[i]; break; }
++                                if (String(list[i][P.f.pid]) === $pidJson) { target = list[i]; break; }
+                             }
+                         }
+                         if (!target && ${channel.categoryIndex} >= 0 && ${channel.categoryIndex} < list.length) {
+                             target = list[${channel.categoryIndex}];
+                         }
+-                        if (target && typeof vm.changeTV === 'function') {
++                        if (target && typeof vm[P.act.change] === 'function') {
+                             vm.selectIndex = ('$categoryKey' === 'WEISHI') ? 1 : 0;
+-                            if (vm.tvIndex && String(vm.tvIndex.pid) === String(target.pid)) {
+-                                if (typeof vm.init === 'function') vm.init();
++                            if (vm.tvIndex && String(vm.tvIndex[P.f.pid]) === String(target[P.f.pid])) {
++                                if (typeof vm[P.act.replay] === 'function') vm[P.act.replay]();
+                             } else {
+-                                vm.changeTV(target);
++                                vm[P.act.change](target);
+                             }
+                             switched = true;
+                         }
+@@ -530,32 +574,34 @@ object YangshipinBridgeScripts {
+     fun buildSelectQualityJs(option: QualityOption): String {
+         val fnJson = JSONObject.quote(option.fn)
+         val labelJson = JSONObject.quote(option.label)
++        val profileJs = BridgeProfileStore.currentJsLiteral()
+         return """
+             (function() {
++                var P = window.__yspProfile || $profileJs;
++                window.__yspProfile = P;
+                 window.__yspPreferredFn = $fnJson;
+                 window.__yspPreferredLabel = $labelJson;
+                 window.__yspLastQualityStateKey = '';
+                 try {
+                     var vm = window.__yspFindTvVm ? window.__yspFindTvVm() : null;
+-                    var player = vm && vm.${'$'}refs ? vm.${'$'}refs.player : null;
++                    var player = vm && vm.${'$'}refs ? vm.${'$'}refs[P.q.playerRef] : null;
+                     if (!player) return 'NO_PLAYER';
+-                    var controlBar = player.myPoster && player.myPoster.${'$'}refs
+-                        ? player.myPoster.${'$'}refs.controlBar
+-                        : null;
+-                    var qList = (controlBar && Array.isArray(controlBar.qualityList) && controlBar.qualityList.length > 0)
+-                        ? controlBar.qualityList
++                    var poster = player[P.q.poster];
++                    var controlBar = poster && poster.${'$'}refs ? poster.${'$'}refs[P.q.bar] : null;
++                    var qList = (controlBar && Array.isArray(controlBar[P.q.list]) && controlBar[P.q.list].length > 0)
++                        ? controlBar[P.q.list]
+                         : (player.videoInfo && Array.isArray(player.videoInfo.definition) ? player.videoInfo.definition : []);
+                     var target = null;
+                     for (var i = 0; i < qList.length; i++) {
+-                        if (String(qList[i].fn) === $fnJson) { target = qList[i]; break; }
++                        if (String(qList[i][P.q.fn]) === $fnJson) { target = qList[i]; break; }
+                     }
+                     if (!target) return 'NOT_FOUND';
+-                    var curPid = String((vm.tvIndex && vm.tvIndex.pid) || '');
+-                    window.__yspQualitySwitchedKey = curPid + ':' + target.fn;
+-                    window.__yspPendingQualityFn = String(target.fn);
++                    var curPid = String((vm.tvIndex && vm.tvIndex[P.f.pid]) || '');
++                    window.__yspQualitySwitchedKey = curPid + ':' + target[P.q.fn];
++                    window.__yspPendingQualityFn = String(target[P.q.fn]);
+                     window.__yspPendingQualityAt = Date.now();
+-                    if (controlBar && typeof controlBar.setQuality === 'function') {
+-                        controlBar.setQuality(target);
++                    if (controlBar && typeof controlBar[P.q.setter] === 'function') {
++                        controlBar[P.q.setter](target);
+                         return 'SWITCHED';
+                     }
+                     if (typeof player.onChangeQuality === 'function') {
