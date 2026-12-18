@@ -444,13 +444,27 @@
         <LinearLayout
             android:id="@+id/qualityMenuPanel"
             android:layout_width="300dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_gravity="end|center_vertical"
             android:layout_marginEnd="44dp"
+            android:layout_marginVertical="24dp"
             android:background="@drawable/bg_osd_banner"
             android:orientation="vertical"
             android:paddingHorizontal="18dp"
             android:paddingVertical="12dp">
+
+            <ScrollView
+                android:id="@+id/qualityMenuScroll"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:overScrollMode="never"
+                android:scrollbars="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -685,6 +699,9 @@
                 android:text="@string/remote_hint_quality"
                 android:textColor="@color/tv_text_muted"
                 android:textSize="12sp" />
+
+                </LinearLayout>
+            </ScrollView>
         </LinearLayout>
     </FrameLayout>
 

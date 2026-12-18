@@ -1511,6 +1511,13 @@ class MainActivity : AppCompatActivity() {
                         retryPlaybackNow()
                         return true
                     }
+                    KeyEvent.KEYCODE_BACK -> {
+                        // 守护开启时，加载失败页也不允许直接退出，避免老人按返回后黑屏/回到桌面
+                        if (AppPreferences.isKeepAliveEnabled(this)) {
+                            showNotice(getString(R.string.elder_back_blocked_notice))
+                            return true
+                        }
+                    }
                     KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> {
                         hideErrorOverlay()
                         openQualityMenu()
