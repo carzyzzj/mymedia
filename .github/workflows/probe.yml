@@ -2,8 +2,14 @@ name: probe
 
 on:
   schedule:
-    # 每 12 小时一次（UTC 01:00 / 13:00）= 北京时间 09:00 / 21:00
-    - cron: '0 1,13 * * *'
+    # 目标：北京时间 09:00 / 21:00（UTC 01:00 / 13:00），要求准时。
+    # GitHub 的 schedule 队列经常延迟（实测晚 5~6 小时），单点 cron 一定不准。
+    # 所以改成在目标时段的两个小时内每 10 分钟排一次（共 12 次），
+    # 由下面的 gate job 按“距上次健康快照的时长”判断是否真的该跑：
+    #   - 谁先被调度到谁跑，正常情况会在 09:00~09:10 之间落地
+    #   - 同一窗口内后续排队到的尝试会被 gate 跳过，不会重复跑
+    #   - 排到很晚的那次仍会执行（因为间隔已够），不会整天漏跑
+    - cron: '7,17,27,37,47,57 1,2,13,14 * * *'
   # 改探测代码/工作流本身时立刻跑一次自检，不用等下一个 12 小时
   push:
     paths:
@@ -21,7 +27,57 @@ permissions:
   issues: write
 
 jobs:
+  # 定时触发的“闸门”：按距上次健康快照的时长决定这次排队到的运行要不要真跑。
+  # 非定时触发（push / 手动）一律放行。
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      due: ${{ steps.check.outputs.due }}
+    steps:
+      - name: check whether this run is due
+        id: check
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: ${{ secrets.GIST_ID || '913ccdde3a4de09c7743e08fc9b6c265' }}
+          EVENT: ${{ github.event_name }}
+          MIN_AGE_MIN: '360'
+        run: |
+          set -e
+          if [ "$EVENT" != "schedule" ]; then
+            echo "due=true" >> "$GITHUB_OUTPUT"
+            echo "触发方式：$EVENT（非定时），直接运行" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          GEN=""
+          if [ -n "$GIST_TOKEN" ]; then
+            GEN=$(curl -s -H "Authorization: token $GIST_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/gists/$GIST_ID" \
+              | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{try{const g=JSON.parse(s);const c=(g.files||{})["profile.json"];if(!c||!c.content)return;const t=JSON.parse(c.content).generatedAt;if(t)process.stdout.write(String(t))}catch(e){}})' || true)
+          fi
+          LAST=""
+          if [ -n "$GEN" ]; then
+            LAST=$(date -u -d "$GEN" +%s 2>/dev/null || true)
+          fi
+          if [ -z "$LAST" ]; then
+            echo "due=true" >> "$GITHUB_OUTPUT"
+            echo "读不到上次健康快照时间，本次照跑" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          AGE=$(( ($(date -u +%s) - LAST) / 60 ))
+          echo "上次健康快照：$GEN，距今 ${AGE} 分钟（阈值 ${MIN_AGE_MIN} 分钟）" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$AGE" -lt "$MIN_AGE_MIN" ]; then
+            echo "due=false" >> "$GITHUB_OUTPUT"
+            echo "间隔未到，跳过这次排队到的运行" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "due=true" >> "$GITHUB_OUTPUT"
+            echo "间隔已到，开始探测" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   probe:
+    needs: gate
+    if: needs.gate.outputs.due == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
