@@ -16,11 +16,20 @@ function readJson(p, fallback) {
 
 const isEmpty = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 
+/**
+ * 旧快照只用来补"本次真没采到"的空字段。
+ * 超过这个年龄就不补了：否则站点把某字段删了/改名了，会被旧值悄悄填回去，
+ * 校验照样通过，App 拿到一条已经失效的路径还以为是好的。
+ */
+const MAX_CARRY_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
 const carried = [];
 
 function fill(target, source, trail) {
   if (!source || typeof source !== 'object') return;
   for (const k of Object.keys(source)) {
+    // carried 是上次合并留下的元信息，不参与兜底
+    if (!trail && k === 'carried') continue;
     const sp = trail ? trail + '.' + k : k;
     const sv = source[k];
     const tv = target[k];
@@ -42,7 +51,15 @@ if (!newP) {
   process.exit(3);
 }
 
-if (oldP) fill(newP, oldP, '');
+if (oldP) {
+  const ts = Date.parse(oldP.generatedAt || '');
+  const age = Number.isFinite(ts) ? Date.now() - ts : Infinity;
+  if (age <= MAX_CARRY_AGE_MS) {
+    fill(newP, oldP, '');
+  } else {
+    console.log('previous profile too old (' + (oldP.generatedAt || 'unknown') + '), skip carry');
+  }
+}
 
 if (carried.length) {
   newP.carried = { count: carried.length, keys: carried.slice(0, 40) };

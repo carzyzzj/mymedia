@@ -4,6 +4,11 @@ on:
   schedule:
     # 每 12 小时一次（UTC 01:00 / 13:00）= 北京时间 09:00 / 21:00
     - cron: '0 1,13 * * *'
+  # 改探测代码/工作流本身时立刻跑一次自检，不用等下一个 12 小时
+  push:
+    paths:
+      - "tools/ysp-probe/**"
+      - ".github/workflows/probe.yml"
   workflow_dispatch:
     inputs:
       update_baseline:
@@ -25,6 +30,54 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+
+      # 上次健康快照和基线都存在 gist（baseline.json / profile.json），跑之前先取回来：
+      #   1) baseline 用于 diff，保证只反映“自上次健康以来”的变化，而不是永远跟一个半年前的快照比
+      #   2) profile 用于 merge 兜底和变化对比，避免拿仓库里过期的 profile 当基准
+      # 仓库里的这两份文件只作为 gist 不可用时的引导副本，CI 不再回写它们（不产生提交）。
+      - name: restore last healthy snapshot from gist
+        id: restore
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: ${{ secrets.GIST_ID || '913ccdde3a4de09c7743e08fc9b6c265' }}
+        run: |
+          set -e
+          if [ -z "$GIST_TOKEN" ]; then
+            echo "::warning::GIST_TOKEN 未配置，沿用仓库内的 profile/baseline"
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CODE=$(curl -s -o /tmp/gist-cur.json -w "%{http_code}" \
+            -H "Authorization: token $GIST_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/gists/$GIST_ID")
+          if [ "$CODE" != "200" ]; then
+            echo "::warning::读取 gist 失败 http $CODE，沿用仓库内的 profile/baseline"
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node -e '
+            const fs = require("fs");
+            const g = JSON.parse(fs.readFileSync("/tmp/gist-cur.json", "utf8"));
+            const f = g.files || {};
+            const got = [];
+            if (f["profile.json"] && f["profile.json"].content) {
+              fs.mkdirSync("probe-profile", { recursive: true });
+              fs.writeFileSync("probe-profile/profile.json", f["profile.json"].content);
+              fs.writeFileSync("/tmp/prev-profile.json", f["profile.json"].content);
+              got.push("profile.json");
+            }
+            if (f["baseline.json"] && f["baseline.json"].content) {
+              fs.writeFileSync("baseline.json", f["baseline.json"].content);
+              got.push("baseline.json");
+            }
+            console.log("restored: " + (got.join(",") || "none"));
+          '
+          if [ -f /tmp/prev-profile.json ]; then
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/setup-node@v5
         with:
@@ -130,49 +183,76 @@ jobs:
             console.log("profile ok");
           '
 
-      - name: sync profile when healthy
-        id: sync
+      # 站点"内容/结构"变化检测：跟上次健康快照（gist 里的 profile.json）逐项比关键字段。
+      # 这一步只产生结论，不阻止流程；变化会开/追加 content-change issue（见下面），
+      # 解决"加删频道、字段改名但页面还能跑 → 分数仍 100 → 永远不告警"的问题。
+      - name: detect site change
+        id: chg
         if: ${{ steps.probe.outputs.exit_code == '0' }}
         run: |
-          mkdir -p probe-profile
-          cd "$GITHUB_WORKSPACE"
-          mkdir -p app/src/main/assets
-          set +e
           node -e '
             const fs = require("fs");
-            const cur = JSON.parse(fs.readFileSync("tools/ysp-probe/probe-profile/profile.json", "utf8"));
-            const neu = JSON.parse(fs.readFileSync("tools/ysp-probe/out/profile.json", "utf8"));
-            const strip = (o) => { const c = JSON.parse(JSON.stringify(o)); delete c.generatedAt; return JSON.stringify(c); };
-            if (strip(cur) === strip(neu)) process.exit(2);
+            const read = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch (e) { return null; } };
+            const prev = read("/tmp/prev-profile.json");
+            const neu = read("out/profile.json");
+            const rows = [];
+            const add = (key, a, b) => { if (a !== b) rows.push({ key: key, before: a, after: b }); };
+            const cut = (s, n) => { s = String(s === null || s === undefined ? "" : s); return s.length > n ? s.slice(0, n) + "…" : s; };
+            const q = (o, k) => ((o || {})[k]);
+            if (prev && neu) {
+              const pg = ((q(prev.channels, "groups") || [])).map((g) => [g.key, g.count, g.freeCount]);
+              const ng = ((q(neu.channels, "groups") || [])).map((g) => [g.key, g.count, g.freeCount]);
+              add("channels.groups", cut(JSON.stringify(pg), 200), cut(JSON.stringify(ng), 200));
+              add("channels.freeTotal", cut(JSON.stringify(q(prev.channels, "freeTotal")), 80), cut(JSON.stringify(q(neu.channels, "freeTotal")), 80));
+              add("channels.fields", cut(JSON.stringify(q(prev.channels, "fields")), 200), cut(JSON.stringify(q(neu.channels, "fields")), 200));
+              add("component.name", cut(JSON.stringify(q(prev.component, "name")), 80), cut(JSON.stringify(q(neu.component, "name")), 80));
+              add("component.predicate", cut(JSON.stringify(q(prev.component, "predicate")), 200), cut(JSON.stringify(q(neu.component, "predicate")), 200));
+              add("player.videoIdPrefix", cut(JSON.stringify(q(prev.player, "videoIdPrefix")), 80), cut(JSON.stringify(q(neu.player, "videoIdPrefix")), 80));
+              const pq = (p) => ((p.player || {}).quality) || {};
+              add("player.quality.path", cut(JSON.stringify(pq(prev).path), 120), cut(JSON.stringify(pq(neu).path), 120));
+              add("player.quality.listKey", cut(JSON.stringify(pq(prev).listKey), 120), cut(JSON.stringify(pq(neu).listKey), 120));
+              add("player.quality.options", cut(JSON.stringify((pq(prev).options || []).map((o) => [o.fn, o.label])), 200), cut(JSON.stringify((pq(neu).options || []).map((o) => [o.fn, o.label])), 200));
+              add("epg.path", cut(JSON.stringify(q(prev.epg, "path")), 120), cut(JSON.stringify(q(neu.epg, "path")), 120));
+              add("epg.statusMap", cut(JSON.stringify(q(prev.epg, "statusMap")), 160), cut(JSON.stringify(q(neu.epg, "statusMap")), 160));
+              add("stream.source", cut(JSON.stringify(q(prev.stream, "source")), 120), cut(JSON.stringify(q(neu.stream, "source")), 120));
+              add("stream.host", cut(JSON.stringify(q(prev.stream, "host")), 120), cut(JSON.stringify(q(neu.stream, "host")), 120));
+              add("actions", cut(JSON.stringify(prev.actions), 200), cut(JSON.stringify(neu.actions), 200));
+              add("schemaVersion", cut(JSON.stringify(prev.schemaVersion), 20), cut(JSON.stringify(neu.schemaVersion), 20));
+            }
+            const changed = !!(prev && neu && rows.length > 0);
+            let md;
+            if (!prev) md = "gist 里没有上次健康快照（首次运行或读取失败），本次不做变化对比。";
+            else if (!neu) md = "本次没有生成 profile，跳过变化对比。";
+            else if (!rows.length) md = "对比上次健康快照：无变化。";
+            else md = "### 站点变化（对比上次健康快照）\n\n| 字段 | 上次 | 本次 |\n| --- | --- | --- |\n" + rows.map((r) => "| `" + r.key + "` | `" + r.before + "` | `" + r.after + "` |").join("\n");
+            fs.writeFileSync("/tmp/chg.md", md + "\n");
+            fs.writeFileSync("/tmp/chg.json", JSON.stringify({ changed: changed, count: rows.length }));
+            console.log(md);
           '
-          RC=$?
-          set -e
-          if [ "$RC" = "2" ]; then
-            echo "profile unchanged"
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          [ "$RC" = "0" ] || exit "$RC"
-          echo "changed=true" >> "$GITHUB_OUTPUT"
-          cp tools/ysp-probe/out/profile.json tools/ysp-probe/probe-profile/profile.json
-          cp tools/ysp-probe/out/profile.json app/src/main/assets/profile.json
-          # 只更新工作区文件和 gist，不再往仓库提交
+          node -e 'const fs=require("fs");const r=JSON.parse(fs.readFileSync("/tmp/chg.json","utf8"));fs.appendFileSync(process.env.GITHUB_OUTPUT,"changed="+r.changed+"\ncount="+r.count+"\n");'
 
-      - name: publish profile to gist
-        if: ${{ steps.sync.outputs.changed == 'true' }}
+      # 每次健康都把 profile + baseline 写进 gist（App 每 12 小时从这里拉 profile）：
+      #   - profile 是给 App 的结构描述
+      #   - baseline 是下一次的对比基准，解决了"基线只写在 runner 里、跑完就丢"的问题
+      # 只在 gist 里更新，仓库不产生提交。
+      - name: publish profile & baseline to gist
+        if: ${{ steps.probe.outputs.exit_code == '0' }}
         env:
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
           GIST_ID: ${{ secrets.GIST_ID || '913ccdde3a4de09c7743e08fc9b6c265' }}
         run: |
-          cd "$GITHUB_WORKSPACE"
+          set -e
+          cp out/profile.json probe-profile/profile.json
           if [ -z "$GIST_TOKEN" ] || [ -z "$GIST_ID" ]; then
             echo "gist secrets not configured, skip"
             exit 0
           fi
           node -e '
             const fs = require("fs");
-            const body = JSON.stringify({ files: { "profile.json": { content: fs.readFileSync("tools/ysp-probe/probe-profile/profile.json", "utf8") } } });
-            fs.writeFileSync("/tmp/gist.json", body);
+            const body = { files: {} };
+            body.files["profile.json"] = { content: fs.readFileSync("probe-profile/profile.json", "utf8") };
+            if (fs.existsSync("baseline.json")) body.files["baseline.json"] = { content: fs.readFileSync("baseline.json", "utf8") };
+            fs.writeFileSync("/tmp/gist.json", JSON.stringify(body));
           '
           CODE=$(curl -s -o /tmp/gist-res.json -w "%{http_code}" -X PATCH \
             -H "Authorization: token $GIST_TOKEN" \
@@ -180,7 +260,7 @@ jobs:
             --data @/tmp/gist.json \
             "https://api.github.com/gists/$GIST_ID")
           echo "gist update: $CODE"
-          [ "$CODE" = "200" ] || cat /tmp/gist-res.json
+          [ "$CODE" = "200" ] || { cat /tmp/gist-res.json; exit 1; }
 
 
       - name: close stale issue when healthy
@@ -208,6 +288,59 @@ jobs:
                 state: 'closed'
               });
               console.log(`closed #${issue.number}`);
+            }
+
+      # 内容/结构变化也进 issue（以前只有掉分才告警，加删频道一直静默）：
+      # 同一个 content-change issue 下追加评论，不刷屏；由人确认后自己关。
+      - name: open or update content-change issue
+        if: ${{ steps.probe.outputs.exit_code == '0' && steps.chg.outputs.changed == 'true' }}
+        uses: actions/github-script@v8
+        env:
+          CHG_COUNT: ${{ steps.chg.outputs.count }}
+        with:
+          script: |
+            const fs = require('fs');
+            let md = '';
+            try { md = fs.readFileSync('/tmp/chg.md', 'utf8').trim(); } catch (e) {}
+            let meta = '';
+            try {
+              const p = JSON.parse(fs.readFileSync('tools/ysp-probe/probe-profile/profile.json', 'utf8'));
+              const h = p.health || {};
+              meta = `\n\n健康分：${h.score}/100（${h.verdict}）\n快照时间：${p.generatedAt}\n\nApp 侧 12 小时内会从 gist 拉到这份新 profile。`;
+            } catch (e) {}
+            const body = `${md}${meta}\n\n共 ${process.env.CHG_COUNT} 项变化。\n\n---\nauto generated by \`.github/workflows/probe.yml\``;
+            const open = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'content-change'
+            });
+            if (open.data.length) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: open.data[0].number,
+                body
+              });
+              console.log(`commented #${open.data[0].number}`);
+            } else {
+              try {
+                await github.rest.issues.create({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  title: '[probe] 站点变化',
+                  body,
+                  labels: ['content-change']
+                });
+              } catch (e) {
+                // 标签不存在时 GitHub 会拒绝，退化成不带标签再建一次
+                await github.rest.issues.create({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  title: '[probe] 站点变化',
+                  body
+                });
+              }
             }
 
       - name: open issue on failure
