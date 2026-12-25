@@ -230,6 +230,8 @@ jobs:
             console.log(md);
           '
           node -e 'const fs=require("fs");const r=JSON.parse(fs.readFileSync("/tmp/chg.json","utf8"));fs.appendFileSync(process.env.GITHUB_OUTPUT,"changed="+r.changed+"\ncount="+r.count+"\n");'
+          # 结论同时写进运行摘要：没有变化时也有据可查，不用等 issue
+          { echo "### 站点变化检测"; echo ""; cat /tmp/chg.md; } >> "$GITHUB_STEP_SUMMARY"
 
       # 每次健康都把 profile + baseline 写进 gist（App 每 12 小时从这里拉 profile）：
       #   - profile 是给 App 的结构描述
