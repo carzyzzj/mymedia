@@ -1,0 +1,26 @@
+# GitHub 加速前缀候选（每行一个，必须带结尾斜杠）
+# 用法：<前缀><原始 GitHub 地址>，例如
+#   https://gh-proxy.com/https://gist.githubusercontent.com/xxx/raw/profile.json
+# direct = 不用前缀，直接连原地址
+# 每天由 .github/workflows/endpoints.yml 全量实测一轮，按中位耗时排序后写进 gist，
+# App 拿到的顺序只是“优先级提示”，最终由盒子本地并发竞速决定用哪个。
+direct
+https://xsadwsd.kdns.fr/
+https://api.gitproxy.dev/
+https://fastgit.cc/
+https://ghproxy.imciel.com/
+https://tvv.tw/
+https://gh-proxy.com/
+https://ghproxy.net/
+https://gh-proxy.org/
+https://v4.gh-proxy.org/
+https://gh.llkk.cc/
+https://ghproxy.link/
+https://githubproxy.cc/
+https://gh.ddlc.top/
+https://ghfast.top/
+https://hub.gitmirror.com/
+https://mirror.ghproxy.com/
+https://ghproxy.com/
+https://gh.xxooo.cf/
+https://github.ednovas.xyz/

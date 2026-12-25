@@ -23,3 +23,6 @@ keystore.properties
 
 # apk 目录保留成品包，供直接下载
 !apk/*.apk
+
+# endpoints 实测产物（每天都变，不进仓库）
+tools/github-endpoints/out/

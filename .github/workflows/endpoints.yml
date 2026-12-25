@@ -1,0 +1,76 @@
+name: endpoints
+
+# 每天实测一轮 GitHub 加速前缀，按中位耗时排序，结果写进 gist 的 endpoints.json。
+# 注意：这里测的是「GitHub Runner → 代理」的速度，只能证明代理活着和大致快慢；
+# 电视上的实际链路速度由 App 本地并发竞速决定，这份排序只作为候选池和优先级提示。
+on:
+  schedule:
+    # UTC 22:17 / 22:47 = 北京 06:17 / 06:47，排在 09:00 那次探测之前
+    # 排两次是为了对冲 GitHub 定时队列延迟，重复跑只是重新测一遍并覆盖，没有副作用
+    - cron: '17,47 22 * * *'
+  push:
+    paths:
+      - "tools/github-endpoints/**"
+      - ".github/workflows/endpoints.yml"
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: '每个前缀的测试轮数'
+        required: false
+        default: '5'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools/github-endpoints
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: run endpoint probe
+        id: probe
+        env:
+          ROUNDS: ${{ github.event.inputs.rounds || '5' }}
+          TIMEOUT_MS: '8000'
+        run: node probe.mjs
+
+      - name: publish endpoints to gist
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: ${{ secrets.GIST_ID || '913ccdde3a4de09c7743e08fc9b6c265' }}
+        run: |
+          set -e
+          if [ -z "$GIST_TOKEN" ]; then
+            echo "::warning::GIST_TOKEN 未配置，跳过 gist 发布"
+            exit 0
+          fi
+          node -e '
+            const fs = require("fs");
+            const body = { files: { "endpoints.json": { content: fs.readFileSync("out/endpoints.json", "utf8") } } };
+            fetch("https://api.github.com/gists/" + process.env.GIST_ID, {
+              method: "PATCH",
+              headers: {
+                Authorization: "token " + process.env.GIST_TOKEN,
+                Accept: "application/vnd.github+json",
+                "Content-Type": "application/json",
+                "User-Agent": "endpoints-probe",
+              },
+              body: JSON.stringify(body),
+            }).then(async (r) => {
+              const t = await r.text();
+              if (!r.ok) { console.error("publish failed", r.status, t.slice(0, 300)); process.exit(1); }
+              console.log("gist updated:", JSON.parse(t).updated_at);
+            });
+          '
+
+      - name: upload result
+        uses: actions/upload-artifact@v4
+        with:
+          name: endpoints
+          path: tools/github-endpoints/out/endpoints.json
+          retention-days: 7

@@ -15,6 +15,7 @@ object AppPreferences {
     const val KEY_CONFIG_UPDATED_AT = "config_updated_at"
     const val KEY_KEEP_ALIVE = "keep_alive"
     const val KEY_START_PID = "start_pid"
+    const val KEY_ENDPOINT_ORDER = "endpoint_order"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
@@ -70,5 +71,14 @@ object AppPreferences {
 
     fun setConfigUpdatedAt(context: Context, at: Long) {
         prefs(context).edit().putLong(KEY_CONFIG_UPDATED_AT, at).apply()
+    }
+
+    /** 线上实测的加速前缀排序（每行一个，空行=直连），用来决定下次竞速的起跑顺序 */
+    fun endpointOrder(context: Context): String {
+        return prefs(context).getString(KEY_ENDPOINT_ORDER, "").orEmpty()
+    }
+
+    fun setEndpointOrder(context: Context, order: String) {
+        prefs(context).edit().putString(KEY_ENDPOINT_ORDER, order).apply()
     }
 }
